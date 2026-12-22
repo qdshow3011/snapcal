@@ -27,12 +27,12 @@ func (s *server) callUpstream(ctx context.Context, provider, model, prompt, imag
 		if s.openaiKey == "" {
 			return "", 0, 0, fmt.Errorf("%w（OPENAI_API_KEY），请联系管理员", errNoUpstreamKey)
 		}
-		return callOpenAI(ctx, s.openaiKey, model, prompt, imageBase64, mimeType)
+		return callOpenAI(ctx, s.openaiKey, model, prompt, imageBase64, mimeType, s.loadConfig().Temperature)
 	}
 	if s.geminiKey == "" {
 		return "", 0, 0, fmt.Errorf("%w（GEMINI_API_KEY），请联系管理员", errNoUpstreamKey)
 	}
-	return callGemini(ctx, s.geminiKey, model, prompt, imageBase64, mimeType)
+	return callGemini(ctx, s.geminiKey, model, prompt, imageBase64, mimeType, s.loadConfig().Temperature)
 }
 
 var httpClient = &http.Client{}
@@ -83,7 +83,7 @@ func upstreamErrMsg(data []byte) string {
 	return text
 }
 
-func callGemini(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string) (string, int, int, error) {
+func callGemini(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string, temperature float64) (string, int, int, error) {
 	parts := []map[string]any{{"text": prompt}}
 	if imageBase64 != "" {
 		parts = append(parts, map[string]any{
@@ -93,7 +93,7 @@ func callGemini(ctx context.Context, apiKey, model, prompt, imageBase64, mimeTyp
 	payload := map[string]any{
 		"contents": []map[string]any{{"role": "user", "parts": parts}},
 		"generationConfig": map[string]any{
-			"temperature":      0.2,
+			"temperature":      temperature,
 			"maxOutputTokens":  4096,
 			"responseMimeType": "application/json",
 		},
@@ -143,7 +143,7 @@ func callGemini(ctx context.Context, apiKey, model, prompt, imageBase64, mimeTyp
 	return out, resp.UsageMetadata.PromptTokenCount, resp.UsageMetadata.CandidatesTokenCount, nil
 }
 
-func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string) (string, int, int, error) {
+func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string, temperature float64) (string, int, int, error) {
 	content := []map[string]any{{"type": "text", "text": prompt}}
 	if imageBase64 != "" {
 		content = append(content, map[string]any{
@@ -153,7 +153,7 @@ func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeTyp
 	}
 	payload := map[string]any{
 		"model":           model,
-		"temperature":     0.2,
+		"temperature":     temperature,
 		"max_tokens":      4096,
 		"response_format": map[string]any{"type": "json_object"},
 		"messages": []map[string]any{

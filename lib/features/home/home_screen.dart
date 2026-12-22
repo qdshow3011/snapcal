@@ -9,7 +9,12 @@ import '../../core/utils/date_utils.dart';
 import '../../core/utils/nutrition_calc.dart';
 import '../../models/app_settings.dart';
 import '../../models/meal_models.dart';
+import '../../models/server_config.dart';
 import '../../providers.dart';
+import '../../services/sync_service.dart';
+import '../diabetes/glucose_screen.dart';
+import '../diabetes/weekly_report_screen.dart';
+import '../membership/membership_screen.dart';
 import '../settings/settings_screen.dart';
 import '../widgets/entry_widgets.dart';
 
@@ -96,6 +101,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 130),
         children: <Widget>[
           _buildDaySelector(context, selectedDay, isToday),
+          const _AnnouncementBanner(),
+          const _UpgradeBanner(),
+          const _SyncStatusRow(),
           if (engine == RecognitionEngine.demo) ...<Widget>[
             const SizedBox(height: 12),
             _DemoBanner(
@@ -123,6 +131,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _buildCalorieCard(context, totals, target, remaining, over, progress),
           const SizedBox(height: 12),
           _buildMacroCard(context, totals, target),
+          _DiabetesHomeCard(
+            dayCarbs: totals.carbs,
+            isToday: isToday,
+          ),
           const SizedBox(height: 18),
           if (entries.isEmpty &&
               !entriesState.isLoading &&
@@ -375,7 +387,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const Spacer(),
               Text(
-                '${group.length} 条 · ${NutritionCalc.formatNumber(groupTotals.calories)} 千卡',
+                '${group.length} 条 · ${NutritionCalc.formatNumber(groupTotals.calories)} 千卡'
+                ' · 碳水 ${NutritionCalc.formatNumber(groupTotals.carbs)} g',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
@@ -391,6 +404,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         children.add(
           MealEntryCard(
             entry: entry,
+            showDiabetesHints: ref.watch(diabetesActiveProvider),
             onTap: () => showEntryDetailSheet(context, entry),
           ),
         );
@@ -745,6 +759,333 @@ class _EntriesErrorCard extends StatelessWidget {
             label: const Text('重试'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 服务器公告横幅：可关闭，当日不重复展示同一公告。
+class _AnnouncementBanner extends ConsumerStatefulWidget {
+  const _AnnouncementBanner();
+
+  @override
+  ConsumerState<_AnnouncementBanner> createState() =>
+      _AnnouncementBannerState();
+}
+
+class _AnnouncementBannerState extends ConsumerState<_AnnouncementBanner> {
+  String? _dismissedText;
+
+  @override
+  Widget build(BuildContext context) {
+    final ServerConfig config = ref.watch(serverConfigProvider);
+    final String announcement = config.announcement.trim();
+    if (announcement.isEmpty || announcement == _dismissedText) {
+      return const SizedBox.shrink();
+    }
+    if (ref.read(syncStoreProvider).announcementDismissedToday(announcement)) {
+      return const SizedBox.shrink();
+    }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                Icons.campaign_outlined,
+                size: 20,
+                color: scheme.onPrimaryContainer,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  announcement,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: scheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '关闭公告',
+                icon: const Icon(Icons.close_rounded, size: 20),
+                color: scheme.onPrimaryContainer,
+                onPressed: () async {
+                  await ref
+                      .read(syncStoreProvider)
+                      .dismissAnnouncement(announcement);
+                  if (mounted) {
+                    setState(() => _dismissedText = announcement);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// min_version 高于当前版本时提示升级。
+class _UpgradeBanner extends ConsumerWidget {
+  const _UpgradeBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ServerConfig config = ref.watch(serverConfigProvider);
+    if (!config.needsUpgrade(AppConstants.appVersion)) {
+      return const SizedBox.shrink();
+    }
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Material(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                Icons.system_update_alt_rounded,
+                size: 20,
+                color: scheme.onErrorContainer,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '当前版本 v${AppConstants.appVersion} 低于最低支持版本 '
+                  'v${config.minVersion}，请更新 App 后继续使用。',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 同步状态一行：已同步/同步中/离线待同步/会员功能，可点立即同步。
+class _SyncStatusRow extends ConsumerWidget {
+  const _SyncStatusRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final SyncState sync = ref.watch(syncProvider);
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final (IconData icon, String text) = switch (sync.status) {
+      SyncStatus.syncing => (Icons.sync_rounded, '同步中…'),
+      SyncStatus.synced => (
+          Icons.cloud_done_outlined,
+          sync.lastSyncedAt == null
+              ? '已同步'
+              : '已同步 · ${formatTime(sync.lastSyncedAt!)}'
+        ),
+      SyncStatus.offlinePending => (Icons.cloud_off_outlined, '离线待同步，本地数据已保留'),
+      SyncStatus.memberOnly => (Icons.lock_outline_rounded, '云同步为会员功能'),
+      SyncStatus.idle => (Icons.cloud_outlined, '尚未同步'),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 17, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (sync.status == SyncStatus.memberOnly)
+            TextButton(
+              onPressed: () => showMembershipUpsell(
+                context,
+                featureName: '云同步',
+              ),
+              child: const Text('了解会员'),
+            )
+          else
+            TextButton(
+              onPressed: sync.status == SyncStatus.syncing
+                  ? null
+                  : () => ref.read(syncProvider.notifier).syncNow(),
+              child: const Text('立即同步'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 糖尿病管理首页卡：今日碳水预算进度/超支预警 + 血糖/周报入口；
+/// 免费用户点入口走会员引导；features 关闭时整卡隐藏。
+class _DiabetesHomeCard extends ConsumerWidget {
+  const _DiabetesHomeCard({required this.dayCarbs, required this.isToday});
+
+  final double dayCarbs;
+  final bool isToday;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(diabetesFeatureProvider)) {
+      return const SizedBox.shrink();
+    }
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool canUsePremium = ref.watch(membershipProvider).canUsePremium;
+    final bool active = ref.watch(diabetesActiveProvider);
+    final double budget = ref.watch(carbBudgetProvider);
+    final bool over = active && dayCarbs > budget;
+    final double ratio = budget <= 0 ? 0 : dayCarbs / budget;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.monitor_heart_outlined, color: scheme.primary),
+                const SizedBox(width: 8),
+                Text(
+                  '糖尿病管理',
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                if (!canUsePremium) ...<Widget>[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '会员',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (active) ...<Widget>[
+              Text(
+                '${isToday ? '今日' : '当日'}碳水 '
+                '${NutritionCalc.formatNumber(dayCarbs)} / '
+                '${NutritionCalc.formatNumber(budget)} g'
+                '${over ? ' · 已超预算 ${NutritionCalc.formatNumber(dayCarbs - budget)} g' : ''}',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: over ? AppColors.overTarget : null,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: ratio.clamp(0, 1).toDouble(),
+                  minHeight: 10,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                  color: over ? AppColors.overTarget : AppColors.carbs,
+                ),
+              ),
+              if (over) ...<Widget>[
+                const SizedBox(height: 8),
+                const Text(
+                  '碳水已超今日预算，下一餐可留意主食份量与搭配。',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.overTarget,
+                  ),
+                ),
+              ],
+            ] else
+              Text(
+                canUsePremium
+                    ? '在「设置 → 糖尿病管理」开启后，这里显示每日碳水预算进度。'
+                    : '碳水预算、高 GI 提示、血糖记录与周报为会员功能。',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                if (ref.watch(glucoseFeatureProvider)) ...<Widget>[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        if (!canUsePremium) {
+                          showMembershipUpsell(context, featureName: '血糖记录');
+                          return;
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext context) =>
+                                const GlucoseScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.water_drop_outlined, size: 18),
+                      label: const Text('血糖'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      if (!canUsePremium) {
+                        showMembershipUpsell(context, featureName: '周报');
+                        return;
+                      }
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (BuildContext context) =>
+                              const WeeklyReportScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.summarize_outlined, size: 18),
+                    label: const Text('周报'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              AppConstants.diabetesDisclaimer,
+              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }

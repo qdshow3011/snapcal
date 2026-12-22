@@ -12,7 +12,7 @@ import 'vision_nutrition_service.dart';
 /// 服务器错误码 → 中文提示。unauthorized 由客户端自动重注册重试，不直接展示。
 const Map<String, String> serverErrorMessages = <String, String>{
   'disabled': '账号已被停用，如有疑问请通过意见反馈联系我们。',
-  'quota_exceeded': '今日免费次数已用完，明天再来，或到设置里切换其它识别引擎。',
+  'quota_exceeded': '今日识别次数已用完。开通会员可大幅提高配额，也可明天再来或到设置里切换其它识别引擎。',
   'rate_limited': '操作太频繁，请稍后再试。',
   'maintenance': '服务维护中，请稍后再试。',
   'version_too_old': '当前版本太旧，请更新 App 后再试。',
@@ -118,6 +118,44 @@ class SnapCalServerClient {
       throw _mappedError(response);
     }
     return _decodeMap(response);
+  }
+
+  /// 带鉴权 GET；401/unauthorized 时清令牌、重新注册并重试一次。
+  Future<Map<String, dynamic>> getAuthed(String path) async {
+    var token = await _ensureToken();
+    var response = await _get(path, token: token);
+    if (_isUnauthorized(response)) {
+      await _clearToken();
+      token = await register();
+      response = await _get(path, token: token);
+      if (_isUnauthorized(response)) {
+        await _clearToken();
+        throw VisionServiceException(
+          '登录状态失效，已自动重新注册仍未成功，请稍后重试。',
+          statusCode: response.statusCode,
+        );
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _mappedError(response);
+    }
+    return _decodeMap(response);
+  }
+
+  Future<http.Response> _get(String path, {required String? token}) async {
+    try {
+      return await _client.get(
+        Uri.parse('$_base$path'),
+        headers: <String, String>{
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+        },
+      ).timeout(AppConstants.requestTimeout);
+    } on TimeoutException {
+      throw VisionServiceException('请求超时，请检查网络后重试。');
+    } on http.ClientException catch (error) {
+      throw VisionServiceException('无法连接拍卡记服务器：${error.message}');
+    }
   }
 
   /// 意见反馈（走服务器 /api/v1/feedback）。

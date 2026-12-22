@@ -617,6 +617,40 @@ enum FitnessGoal {
   }
 }
 
+/// 糖尿病类型（糖尿病管理模式）。
+enum DiabetesType {
+  type1('1型'),
+  type2('2型'),
+  gestational('妊娠期'),
+  prediabetes('糖尿病前期');
+
+  const DiabetesType(this.label);
+
+  final String label;
+
+  static DiabetesType fromStorage(Object? value) {
+    if (value == null) return DiabetesType.type2;
+    final raw = value.toString().trim();
+    for (final type in DiabetesType.values) {
+      if (type.name == raw.toLowerCase() || type.label == raw) return type;
+    }
+    switch (raw.toLowerCase()) {
+      case 'type_1':
+      case 't1':
+        return DiabetesType.type1;
+      case 'type_2':
+      case 't2':
+        return DiabetesType.type2;
+      case 'gdm':
+        return DiabetesType.gestational;
+      case 'pre_diabetes':
+      case 'pre':
+        return DiabetesType.prediabetes;
+    }
+    return DiabetesType.type2;
+  }
+}
+
 /// 用户身体信息（用于 BMR / TDEE 与目标推荐）。
 class UserProfile {
   const UserProfile({
@@ -626,6 +660,8 @@ class UserProfile {
     this.weightKg = 65,
     this.activityLevel = ActivityLevel.light,
     this.goal = FitnessGoal.maintain,
+    this.diabetesEnabled = false,
+    this.diabetesType = DiabetesType.type2,
   });
 
   final Gender gender;
@@ -635,6 +671,10 @@ class UserProfile {
   final ActivityLevel activityLevel;
   final FitnessGoal goal;
 
+  /// 糖尿病管理模式开关与类型。
+  final bool diabetesEnabled;
+  final DiabetesType diabetesType;
+
   UserProfile copyWith({
     Gender? gender,
     int? age,
@@ -642,6 +682,8 @@ class UserProfile {
     double? weightKg,
     ActivityLevel? activityLevel,
     FitnessGoal? goal,
+    bool? diabetesEnabled,
+    DiabetesType? diabetesType,
   }) {
     return UserProfile(
       gender: gender ?? this.gender,
@@ -650,6 +692,8 @@ class UserProfile {
       weightKg: weightKg ?? this.weightKg,
       activityLevel: activityLevel ?? this.activityLevel,
       goal: goal ?? this.goal,
+      diabetesEnabled: diabetesEnabled ?? this.diabetesEnabled,
+      diabetesType: diabetesType ?? this.diabetesType,
     );
   }
 
@@ -661,6 +705,8 @@ class UserProfile {
       'weight_kg': weightKg,
       'activity_level': activityLevel.name,
       'goal': goal.name,
+      'diabetes_enabled': diabetesEnabled,
+      'diabetes_type': diabetesType.name,
     };
   }
 
@@ -691,6 +737,13 @@ class UserProfile {
         _firstValue(json, const <String>['activity_level', 'activityLevel']),
       ),
       goal: FitnessGoal.fromStorage(_firstValue(json, const <String>['goal'])),
+      diabetesEnabled: jsonToBool(
+        _firstValue(
+            json, const <String>['diabetes_enabled', 'diabetesEnabled']),
+      ),
+      diabetesType: DiabetesType.fromStorage(
+        _firstValue(json, const <String>['diabetes_type', 'diabetesType']),
+      ),
     );
   }
 }
@@ -890,10 +943,18 @@ class MealEntry {
     this.isDemo = false,
     this.engine = '',
     this.imagePath,
-  });
+    DateTime? updatedAt,
+    this.deleted = false,
+  }) : updatedAt = updatedAt ?? createdAt;
 
   final String id;
   final DateTime createdAt;
+
+  /// 最后修改时间（同步合并后写胜出依据）。
+  final DateTime updatedAt;
+
+  /// 删除墓碑：true 表示已删除，同步时传播删除，界面不展示。
+  final bool deleted;
   final MealType mealType;
   final List<FoodItem> items;
   final String note;
@@ -923,10 +984,14 @@ class MealEntry {
     bool? isDemo,
     String? engine,
     String? imagePath,
+    DateTime? updatedAt,
+    bool? deleted,
   }) {
     return MealEntry(
       id: id ?? this.id,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deleted: deleted ?? this.deleted,
       mealType: mealType ?? this.mealType,
       items: items ?? this.items,
       note: note ?? this.note,
@@ -965,6 +1030,8 @@ class MealEntry {
     return <String, dynamic>{
       'id': id,
       'created_at': createdAt.toIso8601String(),
+      'updated_at': updatedAt.toIso8601String(),
+      'deleted': deleted,
       'meal_type': mealType.name,
       'note': note,
       'confidence': confidence,
@@ -1017,21 +1084,27 @@ class MealEntry {
       }
     }
 
+    final DateTime createdAt = jsonToDate(
+          _firstValue(
+            json,
+            const <String>[
+              'created_at',
+              'createdAt',
+              'eaten_at',
+              'eatenAt',
+              'timestamp',
+            ],
+          ),
+        ) ??
+        DateTime.now();
     return MealEntry(
       id: id,
-      createdAt: jsonToDate(
-            _firstValue(
-              json,
-              const <String>[
-                'created_at',
-                'createdAt',
-                'eaten_at',
-                'eatenAt',
-                'timestamp',
-              ],
-            ),
+      createdAt: createdAt,
+      updatedAt: jsonToDate(
+            _firstValue(json, const <String>['updated_at', 'updatedAt']),
           ) ??
-          DateTime.now(),
+          createdAt,
+      deleted: jsonToBool(_firstValue(json, const <String>['deleted'])),
       mealType: MealType.fromStorage(
         _firstValue(json, const <String>['meal_type', 'mealType', 'type']),
       ),

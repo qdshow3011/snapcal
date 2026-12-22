@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,13 +19,21 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 // beijing 用于配额日界与后台统计的日界（用户以北京时间为主）。
 var beijing = time.FixedZone("Asia/Shanghai", 8*3600)
 
 type server struct {
 	db           *sql.DB
+	dbPath       string
+	startedAt    time.Time
+	kepayPID     string
+	kepayKey     string
+	kepayBase    string
+	publicBase   string
+	stampMu      sync.Mutex
+	lastStamp    int64
 	geminiKey    string
 	openaiKey    string
 	adminUser    string
@@ -58,6 +67,12 @@ func main() {
 
 	s := &server{
 		db:           db,
+		dbPath:       dbPath,
+		startedAt:    time.Now(),
+		kepayPID:     strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_PID")),
+		kepayKey:     strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_KEY")),
+		kepayBase:    envOr("SNAPCAL_KEPAY_BASE", "https://pay.getopenhubs.com"),
+		publicBase:   strings.TrimRight(envOr("SNAPCAL_PUBLIC_BASE", "https://snapcal.workbao.net"), "/"),
 		geminiKey:    strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
 		openaiKey:    strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
 		adminUser:    envOr("SNAPCAL_ADMIN_USER", "admin"),

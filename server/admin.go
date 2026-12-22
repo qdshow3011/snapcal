@@ -171,15 +171,15 @@ func (s *server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	where := ""
 	args := []any{}
 	if q != "" {
-		where = "WHERE u.id LIKE ? OR u.platform LIKE ?"
-		args = append(args, "%"+q+"%", "%"+q+"%")
+		where = "WHERE u.id LIKE ? OR u.platform LIKE ? OR u.nickname LIKE ?"
+		args = append(args, "%"+q+"%", "%"+q+"%", "%"+q+"%")
 	}
 	var total int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM users u `+where, args...).Scan(&total)
 
 	todayStr := s.dayStartUTC().Format(time.RFC3339)
 	query := fmt.Sprintf(`
-		SELECT u.id,u.platform,u.app_version,u.is_disabled,u.daily_quota,u.created_at,u.last_seen_at,
+		SELECT u.id,u.platform,u.app_version,u.is_disabled,u.daily_quota,u.created_at,u.last_seen_at,u.nickname,u.membership_until,u.credits,
 		  COALESCE((SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.counted=1 AND e.created_at>=?),0),
 		  COALESCE((SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.counted=1),0),
 		  COALESCE((SELECT SUM(est_cost_usd) FROM usage_events e WHERE e.user_id=u.id),0)
@@ -194,12 +194,12 @@ func (s *server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	users := []map[string]any{}
 	for rows.Next() {
-		var id, platform, appVersion, createdAt, lastSeen string
-		var disabled, todayUsed, totalCalls int
+		var id, platform, appVersion, createdAt, lastSeen, nickname, membershipUntil string
+		var disabled, todayUsed, totalCalls, credits int
 		var quota sql.NullInt64
 		var cost float64
 		if rows.Scan(&id, &platform, &appVersion, &disabled, &quota, &createdAt, &lastSeen,
-			&todayUsed, &totalCalls, &cost) != nil {
+			&nickname, &membershipUntil, &credits, &todayUsed, &totalCalls, &cost) != nil {
 			continue
 		}
 		var quotaVal any
@@ -207,7 +207,8 @@ func (s *server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 			quotaVal = quota.Int64
 		}
 		users = append(users, map[string]any{
-			"id": id, "platform": platform, "app_version": appVersion,
+			"id": id, "nickname": nickname, "platform": platform, "app_version": appVersion,
+			"membership_until": membershipUntil, "credits": credits,
 			"is_disabled": disabled != 0, "daily_quota": quotaVal,
 			"created_at": createdAt, "last_seen_at": lastSeen,
 			"today_used": todayUsed, "total_calls": totalCalls,
@@ -375,6 +376,10 @@ var editableConfigKeys = map[string]bool{
 	"vision_provider": true, "vision_model": true, "daily_free_quota": true,
 	"rate_limit_per_minute": true, "maintenance_mode": true,
 	"min_app_version": true, "announcement": true, "model_prices": true,
+	"feature_diabetes": true, "feature_glucose": true, "feature_weekly_report": true,
+	"billing_enabled": true, "member_daily_quota": true, "vision_temperature": true,
+	"kepay_type": true, "landing_headline": true, "landing_subheadline": true,
+	"landing_ios_note": true, "landing_android_url": true, "landing_windows_url": true,
 }
 
 func (s *server) handleAdminConfigGet(w http.ResponseWriter, r *http.Request) {
@@ -417,13 +422,23 @@ func (s *server) handleAdminConfigPut(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request", "vision_provider 只能是 gemini 或 openai")
 		return
 	}
-	for _, k := range []string{"daily_free_quota", "rate_limit_per_minute"} {
+	for _, k := range []string{"daily_free_quota", "rate_limit_per_minute", "member_daily_quota"} {
 		if v, ok := updates[k]; ok {
 			if n, err := strconv.Atoi(v); err != nil || n < 0 || n > 100000 {
 				writeError(w, http.StatusBadRequest, "bad_request", k+" 须为 0–100000 的整数")
 				return
 			}
 		}
+	}
+	if v, ok := updates["vision_temperature"]; ok {
+		if f, err := strconv.ParseFloat(v, 64); err != nil || f < 0 || f > 2 {
+			writeError(w, http.StatusBadRequest, "bad_request", "vision_temperature 须在 0–2 之间")
+			return
+		}
+	}
+	if v, ok := updates["kepay_type"]; ok && v != "alipay" && v != "wxpay" {
+		writeError(w, http.StatusBadRequest, "bad_request", "kepay_type 只能是 alipay 或 wxpay")
+		return
 	}
 	if v, ok := updates["model_prices"]; ok {
 		var prices map[string]modelPrice

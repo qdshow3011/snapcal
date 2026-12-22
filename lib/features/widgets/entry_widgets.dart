@@ -7,6 +7,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/nutrition_calc.dart';
+import '../../models/diabetes_models.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
 
@@ -84,10 +85,18 @@ class DemoBadge extends StatelessWidget {
 
 /// 首页 / 历史页的用餐记录卡片。
 class MealEntryCard extends StatelessWidget {
-  const MealEntryCard({super.key, required this.entry, this.onTap});
+  const MealEntryCard({
+    super.key,
+    required this.entry,
+    this.onTap,
+    this.showDiabetesHints = false,
+  });
 
   final MealEntry entry;
   final VoidCallback? onTap;
+
+  /// 糖尿病模式生效时显示高 GI 红色提示。
+  final bool showDiabetesHints;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +171,8 @@ class MealEntryCard extends StatelessWidget {
                       const SizedBox(height: 3),
                       Text(
                         '${formatTime(entry.createdAt)} · ${entry.items.length} 项'
-                        ' · 蛋白 ${NutritionCalc.formatNumber(totals.protein)}g',
+                        ' · 蛋白 ${NutritionCalc.formatNumber(totals.protein)}g'
+                        ' · 碳水 ${NutritionCalc.formatNumber(totals.carbs)}g',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -180,6 +190,32 @@ class MealEntryCard extends StatelessWidget {
                             fontSize: 12,
                             color: scheme.onSurfaceVariant,
                           ),
+                        ),
+                      ],
+                      if (showDiabetesHints &&
+                          HighGiFoods.entryHasHighGi(entry)) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Row(
+                          children: <Widget>[
+                            const Icon(
+                              Icons.warning_amber_rounded,
+                              size: 14,
+                              color: AppColors.overTarget,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                HighGiFoods.hint,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.overTarget,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ],
@@ -306,6 +342,7 @@ class _EntryDetailSheet extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final MacroTotals totals = entry.totals;
+    final bool showDiabetes = ref.watch(diabetesActiveProvider);
     final double maxHeight = MediaQuery.of(context).size.height * 0.86;
 
     return ConstrainedBox(
@@ -413,9 +450,13 @@ class _EntryDetailSheet extends ConsumerWidget {
                         Expanded(
                           child: Text(
                             item.estimated ? '${item.name} · 估算' : item.name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
+                              color: showDiabetes &&
+                                      HighGiFoods.isHighGi(item.name)
+                                  ? AppColors.overTarget
+                                  : null,
                             ),
                           ),
                         ),
@@ -442,6 +483,28 @@ class _EntryDetailSheet extends ConsumerWidget {
                   ],
                 ),
               ),
+            if (showDiabetes && HighGiFoods.entryHasHighGi(entry)) ...<Widget>[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.overTarget.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '本餐碳水 ${NutritionCalc.formatNumber(totals.carbs)} g，'
+                  '含升糖较快的食物（'
+                  '${HighGiFoods.highGiItems(entry).map((item) => item.name).join('、')}'
+                  '），可留意份量与搭配。${AppConstants.diabetesDisclaimer}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: AppColors.overTarget,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (entry.healthTip.isNotEmpty) ...<Widget>[
               Container(
                 width: double.infinity,

@@ -7,6 +7,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/nutrition_calc.dart';
+import '../../models/diabetes_models.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
 import '../widgets/entry_widgets.dart';
@@ -313,6 +314,8 @@ class _HistoryEntryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final MacroTotals totals = entry.totals;
+    final bool showDiabetes = ref.watch(diabetesActiveProvider);
+    final bool highGi = showDiabetes && HighGiFoods.entryHasHighGi(entry);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => showEntryDetailSheet(context, entry),
@@ -350,12 +353,16 @@ class _HistoryEntryRow extends ConsumerWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${formatTime(entry.createdAt)} · ${entry.mealType.label}'
-                    ' · 蛋白 ${NutritionCalc.formatNumber(totals.protein)} g',
+                    ' · 蛋白 ${NutritionCalc.formatNumber(totals.protein)} g'
+                    ' · 碳水 ${NutritionCalc.formatNumber(totals.carbs)} g'
+                    '${highGi ? ' · 含升糖较快食物' : ''}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      color: scheme.onSurfaceVariant,
+                      color: highGi
+                          ? AppColors.overTarget
+                          : scheme.onSurfaceVariant,
                     ),
                   ),
                 ],

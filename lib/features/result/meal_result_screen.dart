@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/nutrition_calc.dart';
+import '../../models/diabetes_models.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
 import '../../services/vision_nutrition_service.dart';
@@ -769,7 +770,7 @@ class _ConfidenceBanner extends StatelessWidget {
   }
 }
 
-class _FoodItemTile extends StatelessWidget {
+class _FoodItemTile extends ConsumerWidget {
   const _FoodItemTile({
     required this.item,
     required this.onEdit,
@@ -781,8 +782,10 @@ class _FoodItemTile extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool highGi =
+        ref.watch(diabetesActiveProvider) && HighGiFoods.isHighGi(item.name);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
@@ -805,9 +808,10 @@ class _FoodItemTile extends StatelessWidget {
                         item.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
+                          color: highGi ? AppColors.overTarget : null,
                         ),
                       ),
                     ),
@@ -839,10 +843,12 @@ class _FoodItemTile extends StatelessWidget {
                   '${NutritionCalc.formatNumber(item.portionGrams)} g'
                   ' · 蛋白 ${NutritionCalc.formatNumber(item.protein)} g'
                   ' · 碳水 ${NutritionCalc.formatNumber(item.carbs)} g'
-                  ' · 脂肪 ${NutritionCalc.formatNumber(item.fat)} g',
+                  ' · 脂肪 ${NutritionCalc.formatNumber(item.fat)} g'
+                  '${highGi ? ' · 升糖较快，可留意份量' : ''}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: scheme.onSurfaceVariant,
+                    color:
+                        highGi ? AppColors.overTarget : scheme.onSurfaceVariant,
                   ),
                 ),
               ],

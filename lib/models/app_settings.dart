@@ -65,6 +65,7 @@ class AppSettings {
     this.dailyTarget = DailyTarget.defaults,
     this.targetIsManual = false,
     this.aiConsentGiven = false,
+    this.carbBudgetGrams,
   });
 
   final RecognitionEngine engine;
@@ -81,6 +82,9 @@ class AppSettings {
   /// 是否已同意把照片发送给 AI 识别（非演示引擎首次识别前确认）。
   final bool aiConsentGiven;
 
+  /// 每日碳水预算（克，糖尿病管理）；null 表示按总热量目标 45% 自动折算。
+  final double? carbBudgetGrams;
+
   AppSettings copyWith({
     RecognitionEngine? engine,
     String? geminiApiKey,
@@ -93,6 +97,8 @@ class AppSettings {
     DailyTarget? dailyTarget,
     bool? targetIsManual,
     bool? aiConsentGiven,
+    double? carbBudgetGrams,
+    bool clearCarbBudget = false,
   }) {
     return AppSettings(
       engine: engine ?? this.engine,
@@ -106,6 +112,8 @@ class AppSettings {
       dailyTarget: dailyTarget ?? this.dailyTarget,
       targetIsManual: targetIsManual ?? this.targetIsManual,
       aiConsentGiven: aiConsentGiven ?? this.aiConsentGiven,
+      carbBudgetGrams:
+          clearCarbBudget ? null : (carbBudgetGrams ?? this.carbBudgetGrams),
     );
   }
 
@@ -120,8 +128,15 @@ class AppSettings {
       'daily_target': dailyTarget.toJson(),
       'target_is_manual': targetIsManual,
       'ai_consent_given': aiConsentGiven,
+      'carb_budget_grams': carbBudgetGrams,
       'secrets_included': false,
     };
+  }
+
+  static double? _parseCarbBudget(Object? value) {
+    final parsed = jsonToDoubleOrNull(value);
+    if (parsed == null || parsed <= 0 || parsed > 2000) return null;
+    return parsed;
   }
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -148,6 +163,7 @@ class AppSettings {
       dailyTarget: target,
       targetIsManual: jsonToBool(json['target_is_manual']),
       aiConsentGiven: jsonToBool(json['ai_consent_given']),
+      carbBudgetGrams: _parseCarbBudget(json['carb_budget_grams']),
     );
   }
 }

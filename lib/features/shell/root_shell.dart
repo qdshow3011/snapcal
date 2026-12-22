@@ -19,6 +19,15 @@ class RootShell extends ConsumerStatefulWidget {
 class _RootShellState extends ConsumerState<RootShell> {
   int _index = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    // 启动：拉 config/权益并自动同步（失败不阻断，本地缓存离线可看）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(syncProvider.notifier).bootstrap();
+    });
+  }
+
   Future<void> _openCapture() async {
     final bool? saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(

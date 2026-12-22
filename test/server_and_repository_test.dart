@@ -167,7 +167,7 @@ void main() {
     test('错误码映射为中文提示', () async {
       const Map<String, String> cases = <String, String>{
         'disabled': '账号已被停用',
-        'quota_exceeded': '今日免费次数已用完',
+        'quota_exceeded': '今日识别次数已用完',
         'rate_limited': '操作太频繁',
         'maintenance': '服务维护中',
         'version_too_old': '请更新 App',

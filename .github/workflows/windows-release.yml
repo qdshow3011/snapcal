@@ -1,13 +1,20 @@
 name: windows-release
 
-# Builds the Windows portable zip and publishes it as a GitHub Release
-# asset (tag windows-v<version>), which the official site mirrors at
+# Builds the Windows installer (Inno Setup, SnapCal-Windows-<version>-Setup.exe)
+# and the portable zip, and publishes both as a GitHub Release
+# (tag windows-v<version>), which the official site mirrors at
 # https://snapcal.workbao.net/downloads/
+# Version is read from pubspec.yaml, never hard-coded here.
 on:
   workflow_dispatch:
     inputs:
       build_number:
         description: 'Optional build number override, digits only'
+        required: false
+        type: string
+        default: ''
+      expected_version:
+        description: 'Optional expected version (e.g. 1.1.0); fails if pubspec differs'
         required: false
         type: string
         default: ''
@@ -42,17 +49,27 @@ jobs:
         run: |
           pip install --quiet pillow
           python tool/generate_icons.py
-      - name: Read version
+      - name: Read version from pubspec (single source of truth)
         id: ver
         shell: pwsh
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          BUILD_OVERRIDE: ${{ inputs.build_number }}
         run: |
           $line = Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+]+)\+(\d+)' | Select-Object -First 1
+          if (-not $line) { throw "version line not found in pubspec.yaml" }
           $version = $line.Matches[0].Groups[1].Value
-          $build = '${{ inputs.build_number }}'
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "pubspec version '$version' is not x.y.z" }
+          if ($env:EXPECTED_VERSION -and $env:EXPECTED_VERSION -ne $version) {
+            throw "version mismatch: pubspec=$version expected=$env:EXPECTED_VERSION"
+          }
+          $build = $env:BUILD_OVERRIDE
           if (-not $build) { $build = $line.Matches[0].Groups[2].Value }
           "version=$version" >> $env:GITHUB_OUTPUT
           "build=$build" >> $env:GITHUB_OUTPUT
           "zip=SnapCal-Windows-$version.zip" >> $env:GITHUB_OUTPUT
+          "setup=SnapCal-Windows-$version-Setup.exe" >> $env:GITHUB_OUTPUT
+          Write-Host "Building SnapCal Windows $version+$build"
       - run: flutter pub get
       - name: Build Windows release
         run: flutter build windows --release --build-number=${{ steps.ver.outputs.build }} --dart-define=APP_BUILD=${{ steps.ver.outputs.build }}
@@ -63,19 +80,54 @@ jobs:
           if (-not (Test-Path "$src/SnapCal.exe")) { throw "SnapCal.exe not found in $src" }
           Compress-Archive -Path "$src/*" -DestinationPath "${{ steps.ver.outputs.zip }}" -Force
           Get-Item "${{ steps.ver.outputs.zip }}" | Select-Object Name, Length
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
+          Write-Host "Using $iscc"
+          # Chinese UI: community translation, not bundled with Inno Setup.
+          # Failure is non-fatal - installer falls back to English.
+          $langArgs = @()
+          try {
+            Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl' `
+              -OutFile 'windows/installer/ChineseSimplified.isl' -TimeoutSec 60
+            if ((Get-Item 'windows/installer/ChineseSimplified.isl').Length -gt 1000) {
+              $langArgs = @('/DCHINESE_LANG')
+              Write-Host "ChineseSimplified.isl downloaded, Chinese UI enabled"
+            }
+          } catch {
+            Write-Host "::warning::ChineseSimplified.isl download failed, installer will be English: $_"
+          }
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DMyAppBuild=${{ steps.ver.outputs.build }}" @langArgs "/O$PWD" 'windows\installer\snapcal.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path "${{ steps.ver.outputs.setup }}")) { throw "installer not produced: ${{ steps.ver.outputs.setup }}" }
+          Get-Item "${{ steps.ver.outputs.setup }}" | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: snapcal-windows
-          path: ${{ steps.ver.outputs.zip }}
+          path: |
+            ${{ steps.ver.outputs.zip }}
+            ${{ steps.ver.outputs.setup }}
           if-no-files-found: error
           retention-days: 30
-      - name: Publish GitHub Release asset
+      - name: Publish GitHub Release assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-v${{ steps.ver.outputs.version }}
           name: 拍卡记 SnapCal Windows v${{ steps.ver.outputs.version }}
           body: |
-            Windows 便携版：解压后运行 SnapCal.exe（免安装）。
-            官网下载：https://snapcal.workbao.net/downloads/${{ steps.ver.outputs.zip }}
-          files: ${{ steps.ver.outputs.zip }}
+            Windows 安装版（推荐）：下载 ${{ steps.ver.outputs.setup }} 双击安装，含桌面/开始菜单快捷方式与卸载程序。
+            Windows 便携版：${{ steps.ver.outputs.zip }} 解压后运行 SnapCal.exe（免安装）。
+            官网下载：https://snapcal.workbao.net/downloads/
+          files: |
+            ${{ steps.ver.outputs.setup }}
+            ${{ steps.ver.outputs.zip }}
           fail_on_unmatched_files: true

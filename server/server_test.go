@@ -66,7 +66,7 @@ func register(t *testing.T, h http.Handler) (string, string) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatal(err)
 	}
-	if resp.UserID == "" || resp.Token == "" || resp.DailyQuota != 30 || resp.RemainingToday != 30 {
+	if resp.UserID == "" || resp.Token == "" || resp.DailyQuota != 5 || resp.RemainingToday != 5 {
 		t.Fatalf("register 响应异常: %+v", resp)
 	}
 	return resp.UserID, resp.Token
@@ -110,8 +110,8 @@ func TestRegisterAndAuth(t *testing.T) {
 	if len(result.Items) != 1 || result.Items[0].Name != "米饭" || result.TotalCalories != 195 {
 		t.Fatalf("analyze 结果异常: %+v", result)
 	}
-	if got := rec.Header().Get("X-Quota-Remaining"); got != "29" {
-		t.Fatalf("X-Quota-Remaining 应为 29，得到 %s", got)
+	if got := rec.Header().Get("X-Quota-Remaining"); got != "4" {
+		t.Fatalf("X-Quota-Remaining 应为 4，得到 %s", got)
 	}
 }
 
@@ -139,7 +139,7 @@ func TestQuotaExhaustion(t *testing.T) {
 		DailyFreeQuota int  `json:"daily_free_quota"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &cfg)
-	if cfg.RemainingToday == nil || *cfg.RemainingToday != 0 || cfg.DailyFreeQuota != 30 {
+	if cfg.RemainingToday == nil || *cfg.RemainingToday != 0 || cfg.DailyFreeQuota != 5 {
 		t.Fatalf("config 异常: %s", rec.Body)
 	}
 }
@@ -154,8 +154,8 @@ func TestUpstreamFailureStillCounts(t *testing.T) {
 	if rec.Code != 502 || errCode(t, rec) != "upstream_error" {
 		t.Fatalf("上游失败应 502 upstream_error，得到 %d %s", rec.Code, rec.Body)
 	}
-	if got := rec.Header().Get("X-Quota-Remaining"); got != "29" {
-		t.Fatalf("上游失败也应计数，剩余应 29，得到 %s", got)
+	if got := rec.Header().Get("X-Quota-Remaining"); got != "4" {
+		t.Fatalf("上游失败也应计数，剩余应 4，得到 %s", got)
 	}
 	// 无 Key 不计数
 	s.upstream = func(ctx context.Context, provider, model, prompt, img, mime string) (string, int, int, error) {
@@ -165,8 +165,8 @@ func TestUpstreamFailureStillCounts(t *testing.T) {
 	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "未配置") {
 		t.Fatalf("无 Key 应 502 并说明未配置，得到 %d %s", rec.Code, rec.Body)
 	}
-	if got := rec.Header().Get("X-Quota-Remaining"); got != "29" {
-		t.Fatalf("无 Key 不应计数，剩余应仍 29，得到 %s", got)
+	if got := rec.Header().Get("X-Quota-Remaining"); got != "4" {
+		t.Fatalf("无 Key 不应计数，剩余应仍 4，得到 %s", got)
 	}
 }
 

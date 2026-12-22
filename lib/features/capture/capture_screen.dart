@@ -10,6 +10,7 @@ import '../../models/meal_models.dart';
 import '../../providers.dart';
 import '../../services/image_preprocess_service.dart';
 import '../../services/vision_nutrition_service.dart';
+import '../membership/membership_screen.dart';
 import '../result/meal_result_screen.dart';
 
 /// 拍照 / 选图页：选择图片、补充一句话上下文、压图预览、骨架屏等待识别。
@@ -242,6 +243,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   }
 
   Future<void> _showErrorDialog(String message) {
+    final bool quotaExceeded =
+        message.contains('次数已用完') || message.contains('配额');
+    final bool billingEnabled =
+        ref.read(membershipProvider).billingEnabled == true;
     return showDialog<void>(
       context: context,
       builder: (BuildContext dialogContext) {
@@ -263,6 +268,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             ],
           ),
           actions: <Widget>[
+            if (quotaExceeded)
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (BuildContext context) =>
+                          const MembershipScreen(),
+                    ),
+                  );
+                },
+                child: Text(billingEnabled ? '去开通会员' : '查看会员中心'),
+              ),
             FilledButton(
               style: FilledButton.styleFrom(
                 minimumSize: const Size(88, 44),

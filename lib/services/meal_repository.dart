@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/app_settings.dart';
+import '../models/diabetes_models.dart';
 import '../models/meal_models.dart';
 import 'secure_store.dart';
 
@@ -230,6 +231,7 @@ class LocalJsonMealRepository implements MealRepository {
 Map<String, dynamic> buildExportPayload({
   required List<MealEntry> entries,
   required AppSettings settings,
+  List<GlucoseEntry> glucose = const <GlucoseEntry>[],
 }) {
   final sorted = [...entries]
     ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -241,6 +243,10 @@ Map<String, dynamic> buildExportPayload({
     'note': '本导出文件不包含任何 API Key。',
     'settings': settings.toJson(includeSecrets: false),
     'entries': sorted.map((entry) => entry.toJson()).toList(growable: false),
+    'glucose': glucose
+        .where((entry) => !entry.deleted)
+        .map((entry) => entry.toJson())
+        .toList(growable: false),
   };
 }
 
@@ -248,8 +254,9 @@ Map<String, dynamic> buildExportPayload({
 String buildExportJson({
   required List<MealEntry> entries,
   required AppSettings settings,
+  List<GlucoseEntry> glucose = const <GlucoseEntry>[],
 }) {
   return const JsonEncoder.withIndent('  ').convert(
-    buildExportPayload(entries: entries, settings: settings),
+    buildExportPayload(entries: entries, settings: settings, glucose: glucose),
   );
 }

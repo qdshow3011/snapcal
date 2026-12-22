@@ -9,10 +9,16 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/nutrition_calc.dart';
 import '../../models/app_settings.dart';
+import '../../models/diabetes_models.dart';
 import '../../models/meal_models.dart';
+import '../../models/server_config.dart';
 import '../../providers.dart';
 import '../../services/meal_repository.dart';
+import '../../services/sync_service.dart';
 import '../../services/vision_nutrition_service.dart';
+import '../diabetes/glucose_screen.dart';
+import '../diabetes/weekly_report_screen.dart';
+import '../membership/membership_screen.dart';
 import '../widgets/entry_widgets.dart';
 
 /// 设置页：个人目标与 TDEE、识别引擎与密钥、本地数据导出、隐私说明。
@@ -52,6 +58,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _savingGoal = false;
   bool _savingEngine = false;
 
+  // ---- 糖尿病 / 碳水预算 ----
+  final TextEditingController _carbBudgetCtrl = TextEditingController();
+  bool _carbBudgetManual = false;
+
   @override
   void initState() {
     super.initState();
@@ -73,6 +83,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _supabaseAnonCtrl.dispose();
     _geminiModelCtrl.dispose();
     _openaiModelCtrl.dispose();
+    _carbBudgetCtrl.dispose();
     super.dispose();
   }
 
@@ -94,6 +105,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _supabaseAnonCtrl.text = settings.supabaseAnonKey;
     _geminiModelCtrl.text = settings.geminiModel;
     _openaiModelCtrl.text = settings.openAiModel;
+    _carbBudgetManual = settings.carbBudgetGrams != null;
+    _carbBudgetCtrl.text = settings.carbBudgetGrams == null
+        ? ''
+        : _formatNumber(settings.carbBudgetGrams!);
   }
 
   void _setTargetControllers(DailyTarget target) {
@@ -130,6 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final int age = _parseInt(_ageCtrl, 30).clamp(10, 120);
     final double height = _parseDouble(_heightCtrl, 170).clamp(100, 250);
     final double weight = _parseDouble(_weightCtrl, 65).clamp(25, 300);
+    final UserProfile current = ref.read(settingsProvider).profile;
     return UserProfile(
       gender: _gender,
       age: age,
@@ -137,6 +153,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       weightKg: weight,
       activityLevel: _activity,
       goal: _goal,
+      diabetesEnabled: current.diabetesEnabled,
+      diabetesType: current.diabetesType,
     );
   }
 
@@ -167,6 +185,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       return;
     }
 
+    final UserProfile currentProfile = ref.read(settingsProvider).profile;
     final UserProfile profile = UserProfile(
       gender: _gender,
       age: age,
@@ -174,6 +193,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       weightKg: weight,
       activityLevel: _activity,
       goal: _goal,
+      diabetesEnabled: currentProfile.diabetesEnabled,
+      diabetesType: currentProfile.diabetesType,
     );
 
     DailyTarget? manualTarget;
@@ -274,7 +295,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final List<MealEntry> entries =
         ref.read(entriesProvider).asData?.value ?? const <MealEntry>[];
     final AppSettings settings = ref.read(settingsProvider);
-    final String json = buildExportJson(entries: entries, settings: settings);
+    final String json = buildExportJson(
+      entries: entries,
+      settings: settings,
+      glucose: ref.read(glucoseProvider),
+    );
 
     await showDialog<void>(
       context: context,
@@ -407,8 +432,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _clearRecords() async {
     final bool confirmed = await showConfirmDialog(
       context,
-      title: '清空全部本地记录？',
-      message: '将删除所有用餐记录与本地餐食图片，设置和个人目标会保留。此操作无法恢复。',
+      title: '清空全部记录？',
+      message: '将删除所有用餐记录与本地餐食图片，删除会同步到服务器；设置和个人目标保留。此操作无法恢复。',
       confirmLabel: '清空',
     );
     if (!confirmed || !mounted) return;
@@ -425,6 +450,337 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _showMessage('已清空本地记录');
   }
 
+  /// 公告区块（服务器 config 下发；设置页常驻展示，不受当日关闭影响）。
+  List<Widget> _buildAnnouncementSection(ThemeData theme, ColorScheme scheme) {
+    final ServerConfig config = ref.watch(serverConfigProvider);
+    if (!config.hasAnnouncement &&
+        !config.needsUpgrade(AppConstants.appVersion)) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      const _SectionTitle(icon: Icons.campaign_outlined, title: '公告'),
+      SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (config.hasAnnouncement)
+              Text(
+                config.announcement,
+                style: const TextStyle(fontSize: 14, height: 1.55),
+              ),
+            if (config.needsUpgrade(AppConstants.appVersion)) ...<Widget>[
+              if (config.hasAnnouncement) const SizedBox(height: 8),
+              Text(
+                '当前版本 v${AppConstants.appVersion} 低于最低支持版本 '
+                'v${config.minVersion}，请更新 App。',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 22),
+    ];
+  }
+
+  /// 会员中心入口 + 同步状态 + 服务器配额/默认模型展示。
+  Widget _buildMembershipSyncCard(ThemeData theme, ColorScheme scheme) {
+    final MembershipState membership = ref.watch(membershipProvider);
+    final SyncState sync = ref.watch(syncProvider);
+    final ServerConfig config = ref.watch(serverConfigProvider);
+    final bool isMember = membership.isMember;
+    final int quota = membership.me?.dailyQuota ??
+        config.dailyQuota ??
+        AppConstants.freeDailyQuota;
+    final String syncText = switch (sync.status) {
+      SyncStatus.syncing => '同步中…',
+      SyncStatus.synced => sync.lastSyncedAt == null
+          ? '已同步'
+          : '已同步 · 上次 ${sync.lastSyncedAt!.month}月${sync.lastSyncedAt!.day}日 '
+              '${sync.lastSyncedAt!.hour.toString().padLeft(2, '0')}:'
+              '${sync.lastSyncedAt!.minute.toString().padLeft(2, '0')}',
+      SyncStatus.offlinePending => '离线待同步（本地数据已保留，将自动重试）',
+      SyncStatus.memberOnly => '云同步为会员功能，当前记录仅保存在本机',
+      SyncStatus.idle => '尚未同步',
+    };
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        children: <Widget>[
+          ListTile(
+            leading: Icon(
+              Icons.workspace_premium_outlined,
+              color: scheme.primary,
+            ),
+            title: const Text('会员中心'),
+            subtitle: Text(
+              isMember
+                  ? '会员生效中 · 每日识别配额 $quota 次（公平使用上限）'
+                  : membership.billingEnabled == true
+                      ? '免费版每日 $quota 次识别 · 会员 '
+                          '${AppConstants.memberMonthlyPriceText} / '
+                          '${AppConstants.memberYearlyPriceText}'
+                      : '收费即将开通 · 当前每日 $quota 次识别',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => const MembershipScreen(),
+                ),
+              );
+            },
+          ),
+          const Divider(height: 1, indent: 16, endIndent: 16),
+          ListTile(
+            leading: Icon(
+              sync.status == SyncStatus.synced
+                  ? Icons.cloud_done_outlined
+                  : sync.status == SyncStatus.syncing
+                      ? Icons.sync_rounded
+                      : Icons.cloud_off_outlined,
+              color: scheme.primary,
+            ),
+            title: const Text('云同步'),
+            subtitle: Text(
+              '$syncText\n餐食、档案、设置与血糖以服务器为准，本地缓存离线可看。'
+              '${config.defaultModel.isEmpty ? '' : '\n服务器默认模型：${config.defaultModel}'}',
+            ),
+            isThreeLine: true,
+            trailing: sync.status == SyncStatus.memberOnly
+                ? TextButton(
+                    onPressed: () => showMembershipUpsell(
+                      context,
+                      featureName: '云同步',
+                    ),
+                    child: const Text('了解会员'),
+                  )
+                : TextButton(
+                    onPressed: sync.status == SyncStatus.syncing
+                        ? null
+                        : () => ref.read(syncProvider.notifier).syncNow(),
+                    child: const Text('立即同步'),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 糖尿病管理区块：模式开关、类型、碳水预算、血糖/周报入口。
+  /// features.diabetes 关闭时整块隐藏；免费用户操作走会员引导。
+  List<Widget> _buildDiabetesSection(ThemeData theme, ColorScheme scheme) {
+    if (!ref.watch(diabetesFeatureProvider)) return const <Widget>[];
+    final AppSettings settings = ref.watch(settingsProvider);
+    final UserProfile profile = settings.profile;
+    final bool canUsePremium = ref.watch(membershipProvider).canUsePremium;
+    final double autoBudget =
+        CarbBudget.autoBudgetGrams(settings.dailyTarget.calories);
+    final double effectiveBudget = ref.watch(carbBudgetProvider);
+
+    Future<void> guardPremium(Future<void> Function() action) async {
+      if (!canUsePremium) {
+        await showMembershipUpsell(context, featureName: '糖尿病管理');
+        return;
+      }
+      await action();
+    }
+
+    return <Widget>[
+      const SizedBox(height: 22),
+      const _SectionTitle(
+        icon: Icons.monitor_heart_outlined,
+        title: '糖尿病管理',
+      ),
+      SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SwitchListTile(
+              value: profile.diabetesEnabled && canUsePremium,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                '糖尿病模式',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                canUsePremium
+                    ? '每餐显示碳水克数，高 GI 食物红色提示，跟踪每日碳水预算'
+                    : '会员功能：碳水预算、高 GI 提示、血糖与周报',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              onChanged: (bool value) {
+                guardPremium(() async {
+                  await ref
+                      .read(settingsProvider.notifier)
+                      .saveDiabetesSettings(
+                        enabled: value,
+                        type: profile.diabetesType,
+                      );
+                  _showMessage(value ? '已开启糖尿病模式' : '已关闭糖尿病模式');
+                });
+              },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '糖尿病类型',
+              style: theme.textTheme.bodyLarge?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontSize: 14.5,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<DiabetesType>(
+                showSelectedIcon: false,
+                segments: DiabetesType.values
+                    .map(
+                      (DiabetesType type) => ButtonSegment<DiabetesType>(
+                        value: type,
+                        label: Text(type.label),
+                      ),
+                    )
+                    .toList(),
+                selected: <DiabetesType>{profile.diabetesType},
+                onSelectionChanged: (Set<DiabetesType> selection) {
+                  guardPremium(() async {
+                    await ref
+                        .read(settingsProvider.notifier)
+                        .saveDiabetesSettings(
+                          enabled: profile.diabetesEnabled,
+                          type: selection.first,
+                        );
+                  });
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            SwitchListTile(
+              value: _carbBudgetManual,
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                '手动设置每日碳水预算',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _carbBudgetManual
+                    ? '当前生效 ${NutritionCalc.formatNumber(effectiveBudget)} g/日'
+                    : '自动：总热量目标 45% 折算，当前 '
+                        '${NutritionCalc.formatNumber(autoBudget)} g/日',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              onChanged: (bool value) {
+                guardPremium(() async {
+                  setState(() {
+                    _carbBudgetManual = value;
+                    if (value && _carbBudgetCtrl.text.isEmpty) {
+                      _carbBudgetCtrl.text = _formatNumber(autoBudget);
+                    }
+                  });
+                  if (!value) {
+                    await ref
+                        .read(settingsProvider.notifier)
+                        .saveCarbBudget(null);
+                    _showMessage('碳水预算已恢复自动折算');
+                  }
+                });
+              },
+            ),
+            if (_carbBudgetManual) ...<Widget>[
+              const SizedBox(height: 6),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _numberField(
+                      controller: _carbBudgetCtrl,
+                      label: '每日碳水预算',
+                      suffix: 'g',
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    onPressed: () {
+                      guardPremium(() async {
+                        final double grams = _parseDouble(_carbBudgetCtrl, 0);
+                        if (grams <= 0 || grams > 2000) {
+                          _showMessage('请填写 1–2000 之间的碳水预算（克）');
+                          return;
+                        }
+                        await ref
+                            .read(settingsProvider.notifier)
+                            .saveCarbBudget(grams);
+                        _showMessage(
+                          '已保存碳水预算 ${NutritionCalc.formatNumber(grams)} g/日',
+                        );
+                      });
+                    },
+                    child: const Text('保存预算'),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: <Widget>[
+                if (ref.watch(glucoseFeatureProvider)) ...<Widget>[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        guardPremium(() async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (BuildContext context) =>
+                                  const GlucoseScreen(),
+                            ),
+                          );
+                        });
+                      },
+                      icon: const Icon(Icons.water_drop_outlined, size: 18),
+                      label: const Text('血糖记录'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      guardPremium(() async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (BuildContext context) =>
+                                const WeeklyReportScreen(),
+                          ),
+                        );
+                      });
+                    },
+                    icon: const Icon(Icons.summarize_outlined, size: 18),
+                    label: const Text('周报'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              AppConstants.diabetesDisclaimer,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -439,6 +795,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 130),
         children: <Widget>[
+          ..._buildAnnouncementSection(theme, scheme),
+          const _SectionTitle(
+            icon: Icons.workspace_premium_outlined,
+            title: '会员与同步',
+          ),
+          _buildMembershipSyncCard(theme, scheme),
+          const SizedBox(height: 22),
           const _SectionTitle(
             icon: Icons.tune_rounded,
             title: '个人目标与 TDEE',
@@ -702,6 +1065,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
+          ..._buildDiabetesSection(theme, scheme),
           const SizedBox(height: 22),
           const _SectionTitle(
             icon: Icons.auto_awesome_rounded,

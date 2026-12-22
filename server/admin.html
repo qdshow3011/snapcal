@@ -13,19 +13,20 @@ header h1{font-size:17px;margin:0}
 nav{display:flex;gap:6px;flex-wrap:wrap}
 nav button{background:none;border:1px solid transparent;color:#b7cdc0;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:14px}
 nav button.active{background:#1e3a2a;color:#fff;border-color:#2c5240}
-main{padding:20px;max-width:1100px;margin:0 auto}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+main{padding:20px;max-width:1150px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
 .card{background:#16201a;border:1px solid #243329;border-radius:12px;padding:16px}
 .card .label{color:#93a89b;font-size:13px}
-.card .value{font-size:26px;font-weight:600;margin-top:6px}
+.card .value{font-size:25px;font-weight:600;margin-top:6px}
 .card .sub{color:#93a89b;font-size:12px;margin-top:4px}
 table{width:100%;border-collapse:collapse;background:#16201a;border:1px solid #243329;border-radius:12px;overflow:hidden}
-th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #1e2c23;word-break:break-all}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #1e2c23;word-break:break-all;vertical-align:top}
 th{color:#93a89b;font-weight:500;background:#131c16}
 button.btn{background:#1e3a2a;color:#dff2e5;border:1px solid #2c5240;padding:5px 12px;border-radius:8px;cursor:pointer}
 button.btn.danger{background:#3a1e1e;border-color:#5a2c2c;color:#f2dede}
 button.btn:hover{filter:brightness(1.2)}
 input,select,textarea{background:#0d130f;border:1px solid #2c3d33;color:#e6efe9;border-radius:8px;padding:8px 10px;font-size:14px}
+input.small{width:90px;padding:5px 8px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 h2{font-size:16px;margin:22px 0 10px}
 .muted{color:#93a89b}
@@ -34,11 +35,14 @@ h2{font-size:16px;margin:22px 0 10px}
 #login h1{font-size:19px;margin:0 0 18px}
 #login input{width:100%;margin-bottom:12px}
 #login button{width:100%;padding:10px;font-size:15px}
-.form-grid{display:grid;grid-template-columns:180px 1fr;gap:12px 16px;align-items:center;max-width:720px}
+.form-grid{display:grid;grid-template-columns:210px 1fr;gap:12px 16px;align-items:center;max-width:760px}
 .form-grid label{color:#b7cdc0}
 .badge{display:inline-block;padding:1px 8px;border-radius:10px;background:#1e3a2a;color:#a9e5c2;font-size:12px}
 .badge.off{background:#3a1e1e;color:#f0b8b8}
 .badge.open{background:#3a341e;color:#f0e0a8}
+.bar{height:10px;background:#1e3a2a;border-radius:5px;min-width:2px}
+pre{background:#0d130f;border:1px solid #243329;border-radius:12px;padding:14px;overflow:auto;font-size:12px;max-height:420px}
+.detail{background:#131c16;border:1px solid #243329;border-radius:12px;padding:16px;margin-top:16px}
 </style>
 </head>
 <body>
@@ -54,11 +58,15 @@ h2{font-size:16px;margin:22px 0 10px}
 <header>
   <h1>拍卡记 SnapCal</h1>
   <nav id="tabs">
-    <button data-tab="overview" class="active">概览</button>
+    <button data-tab="overview" class="active">看板</button>
     <button data-tab="users">用户</button>
+    <button data-tab="orders">订单</button>
+    <button data-tab="products">商品</button>
+    <button data-tab="foods">食物库</button>
     <button data-tab="usage">用量</button>
-    <button data-tab="config">配置</button>
+    <button data-tab="config">配置中心</button>
     <button data-tab="feedback">反馈</button>
+    <button data-tab="system">系统</button>
   </nav>
   <span style="flex:1"></span>
   <button class="btn" onclick="doLogout()">退出</button>
@@ -67,7 +75,7 @@ h2{font-size:16px;margin:22px 0 10px}
   <section id="tab-overview"></section>
   <section id="tab-users" hidden>
     <div class="row">
-      <input id="user-q" placeholder="搜索用户 ID / 平台" style="width:260px">
+      <input id="user-q" placeholder="搜索用户 ID / 昵称 / 平台" style="width:260px">
       <button class="btn" onclick="loadUsers(1)">搜索</button>
       <span class="muted" id="user-total"></span>
       <span style="flex:1"></span>
@@ -76,7 +84,27 @@ h2{font-size:16px;margin:22px 0 10px}
       <button class="btn" onclick="loadUsers(userPage+1)">下一页</button>
     </div>
     <div id="user-table"></div>
+    <div id="user-detail"></div>
   </section>
+  <section id="tab-orders" hidden>
+    <div class="row">
+      <input id="order-q" placeholder="搜索订单号 / 用户ID / KEpay交易号" style="width:300px">
+      <select id="order-status">
+        <option value="">全部状态</option><option value="pending">待支付</option>
+        <option value="paid">已支付</option><option value="expired">已过期</option>
+        <option value="failed">失败</option><option value="refunded">已退款</option>
+      </select>
+      <button class="btn" onclick="loadOrders(1)">搜索</button>
+      <span class="muted" id="order-total"></span>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="loadOrders(orderPage-1)">上一页</button>
+      <span id="order-page" class="muted"></span>
+      <button class="btn" onclick="loadOrders(orderPage+1)">下一页</button>
+    </div>
+    <div id="order-table"></div>
+  </section>
+  <section id="tab-products" hidden></section>
+  <section id="tab-foods" hidden></section>
   <section id="tab-usage" hidden></section>
   <section id="tab-config" hidden>
     <div class="form-grid" id="config-form"></div>
@@ -86,6 +114,7 @@ h2{font-size:16px;margin:22px 0 10px}
     </div>
   </section>
   <section id="tab-feedback" hidden></section>
+  <section id="tab-system" hidden></section>
 </main>
 </div>
 
@@ -93,7 +122,8 @@ h2{font-size:16px;margin:22px 0 10px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtTime = s => s ? new Date(s).toLocaleString('zh-CN', {hour12:false}) : '';
-let userPage = 1;
+const yuan = cents => '¥' + (cents/100).toFixed(2);
+let userPage = 1, orderPage = 1;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts});
@@ -119,30 +149,39 @@ async function doLogout() {
   showLogin();
 }
 
+const loaders = {overview: loadOverview, users: () => loadUsers(userPage), orders: () => loadOrders(orderPage),
+  products: loadProducts, foods: loadFoods, usage: loadUsage, config: loadConfig,
+  feedback: loadFeedback, system: loadSystem};
 document.querySelectorAll('#tabs button').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b === btn));
-    ['overview','users','usage','config','feedback'].forEach(t => $('tab-' + t).hidden = t !== btn.dataset.tab);
-    ({overview: loadOverview, users: () => loadUsers(userPage), usage: loadUsage,
-      config: loadConfig, feedback: loadFeedback})[btn.dataset.tab]();
+    Object.keys(loaders).forEach(t => $('tab-' + t).hidden = t !== btn.dataset.tab);
+    loaders[btn.dataset.tab]();
   };
 });
 
-function statCards(title, st) {
-  const rate = st.calls ? (st.success_rate * 100).toFixed(1) + '%' : '—';
-  return `<h2>${title}</h2><div class="cards">
-    <div class="card"><div class="label">识别调用</div><div class="value">${st.calls}</div><div class="sub">成功 ${st.success}</div></div>
-    <div class="card"><div class="label">成功率</div><div class="value">${rate}</div></div>
-    <div class="card"><div class="label">估算费用</div><div class="value">$${st.cost_usd.toFixed(4)}</div></div>
-    <div class="card"><div class="label">活跃用户</div><div class="value">${st.active_users}</div><div class="sub">新增 ${st.new_users}</div></div>
-  </div>`;
+function card(label, value, sub) {
+  return `<div class="card"><div class="label">${label}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
 }
 async function loadOverview() {
   try {
     const d = await api('/admin/api/overview');
-    $('tab-overview').innerHTML =
-      statCards('今日', d.today) + statCards('近 7 天', d.last_7_days) +
-      `<p class="muted" style="margin-top:18px">累计注册用户：${d.total_users}</p>`;
+    const rate = d.today.calls ? (d.today.success_rate * 100).toFixed(1) + '%' : '—';
+    const rate7 = d.last_7_days.calls ? (d.last_7_days.success_rate * 100).toFixed(1) + '%' : '—';
+    const maxCalls = Math.max(1, ...d.trend_14d.map(x => x.calls));
+    const trend = d.trend_14d.map(x => `<tr><td>${x.date}</td><td>${x.new_users}</td>
+      <td>${x.calls}<div class="bar" style="width:${Math.round(x.calls/maxCalls*160)}px"></div></td>
+      <td>${x.success}</td><td>$${x.cost_usd.toFixed(4)}</td><td>${yuan(x.revenue_cents)}</td></tr>`).join('');
+    $('tab-overview').innerHTML = `<div class="cards">
+      ${card('注册总数', d.total_users, '今日新增 ' + d.today_new_users)}
+      ${card('活跃用户（7日）', d.active_users_7d, '有用量或同步')}
+      ${card('今日识别', d.today.calls, '成功率 ' + rate + ' · 费用 $' + d.today.cost_usd.toFixed(4))}
+      ${card('近7日识别', d.last_7_days.calls, '成功率 ' + rate7 + ' · 费用 $' + d.last_7_days.cost_usd.toFixed(4))}
+      ${card('会员用户', d.member_users, '糖尿病模式 ' + d.diabetes_users + ' 人')}
+      ${card('收入（今日/本月/累计）', yuan(d.revenue_today_cents), yuan(d.revenue_month_cents) + ' / ' + yuan(d.revenue_total_cents) + (d.billing_enabled ? '' : ' · 收费未开启'))}
+      </div>
+      <h2>近 14 日趋势</h2>
+      <table><tr><th>日期</th><th>新增注册</th><th>识别调用</th><th>成功</th><th>模型费用</th><th>收入</th></tr>${trend}</table>`;
   } catch (e) { if (e.message !== '请先登录') $('tab-overview').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
 }
 
@@ -154,31 +193,59 @@ async function loadUsers(page) {
     const d = await api(`/admin/api/users?q=${q}&page=${page}`);
     $('user-total').textContent = '共 ' + d.total + ' 人';
     $('user-page').textContent = '第 ' + d.page + ' 页';
+    const now = Date.now();
     const rows = d.users.map(u => `<tr>
-      <td title="${esc(u.id)}">${esc(u.id.slice(0, 8))}…</td>
+      <td title="${esc(u.id)}">${esc(u.nickname || u.id.slice(0, 8) + '…')}<br><span class="muted">${esc(u.id.slice(0, 8))}…</span></td>
       <td>${esc(u.platform) || '—'}<br><span class="muted">${esc(u.app_version)}</span></td>
-      <td>${u.is_disabled ? '<span class="badge off">已封禁</span>' : '<span class="badge">正常</span>'}</td>
-      <td>${u.today_used} / ${u.daily_quota === null ? '全局' : u.daily_quota}</td>
+      <td>${u.is_disabled ? '<span class="badge off">已封禁</span>' : '<span class="badge">正常</span>'}
+        ${u.membership_until && new Date(u.membership_until) > now ? '<span class="badge">会员</span>' : ''}</td>
+      <td>${u.today_used} / ${u.daily_quota === null ? '全局/会员' : u.daily_quota}${u.credits ? '<br><span class="muted">次数包 ' + u.credits + '</span>' : ''}</td>
       <td>${u.total_calls}</td><td>$${u.total_cost_usd.toFixed(4)}</td>
       <td>${fmtTime(u.created_at)}<br><span class="muted">活跃 ${fmtTime(u.last_seen_at)}</span></td>
       <td style="white-space:nowrap">
+        <button class="btn" onclick="userDetail('${u.id}')">详情</button>
         ${u.is_disabled
           ? `<button class="btn" onclick="userAction('${u.id}','enable')">解封</button>`
           : `<button class="btn danger" onclick="userAction('${u.id}','disable')">封禁</button>`}
         <button class="btn" onclick="userQuota('${u.id}', ${u.daily_quota === null ? 'null' : u.daily_quota})">配额</button>
+        <button class="btn danger" onclick="userResetToken('${u.id}')">重置令牌</button>
       </td></tr>`).join('');
-    $('user-table').innerHTML = `<table><tr><th>ID</th><th>平台/版本</th><th>状态</th>
+    $('user-table').innerHTML = `<table><tr><th>昵称/ID</th><th>平台/版本</th><th>状态</th>
       <th>今日用量/配额</th><th>累计调用</th><th>累计费用</th><th>注册/活跃</th><th>操作</th></tr>
       ${rows || '<tr><td colspan="8" class="muted">暂无用户</td></tr>'}</table>`;
   } catch (e) { if (e.message !== '请先登录') alert(e.message); }
 }
+async function userDetail(id) {
+  try {
+    const d = await api('/admin/api/users/' + id);
+    const u = d.user;
+    const mealRows = (d.meals || []).slice().reverse().map(m => {
+      const items = (m.items || []).map(i => esc(i.name)).join('、');
+      return `<tr><td>${fmtTime(m.created_at)}</td><td>${esc(m.meal_type)}</td><td>${items || esc(m.note)}</td><td>${m.deleted ? '已删' : ''}</td></tr>`;
+    }).join('');
+    const orderRows = (d.orders || []).map(o => `<tr><td>${esc(o.order_id)}</td><td>${esc(o.product_name)}</td>
+      <td>${yuan(o.amount_cents)}</td><td>${esc(o.status)}</td><td>${fmtTime(o.created_at)}</td></tr>`).join('');
+    $('user-detail').innerHTML = `<div class="detail">
+      <h2 style="margin-top:0">用户详情 ${esc(u.nickname || '')} <span class="muted">${esc(u.id)}</span></h2>
+      <p>会员：${u.is_member ? '是，到期 ' + fmtTime(u.membership_until) : '否'} · 次数包：${u.credits} ·
+      今日用量 ${u.today_used}/${u.effective_quota} · 累计调用 ${u.total_calls} · 累计费用 $${u.total_cost_usd.toFixed(4)} ·
+      最近同步 ${u.last_sync_at ? fmtTime(new Date(u.last_sync_at).toISOString()) : '无'}</p>
+      <h2>餐食记录（最近 ${(d.meals || []).length} 条，含墓碑）</h2>
+      <table><tr><th>时间</th><th>餐别</th><th>菜品</th><th></th></tr>${mealRows || '<tr><td colspan="4" class="muted">暂无同步记录</td></tr>'}</table>
+      <h2>血糖记录 ${(d.glucose || []).length} 条 · 订单</h2>
+      <table><tr><th>订单号</th><th>商品</th><th>金额</th><th>状态</th><th>时间</th></tr>${orderRows || '<tr><td colspan="5" class="muted">暂无订单</td></tr>'}</table>
+      <h2>Profile / Settings</h2><pre>${esc(JSON.stringify({profile: d.profile, settings: d.settings}, null, 2))}</pre>
+      </div>`;
+    $('user-detail').scrollIntoView({behavior: 'smooth'});
+  } catch (e) { alert(e.message); }
+}
 async function userAction(id, action) {
-  if (action === 'disable' && !confirm('确定封禁该用户？封禁后其识别请求将被拒绝。')) return;
+  if (action === 'disable' && !confirm('确定封禁该用户？封禁后其识别与同步请求将被拒绝。')) return;
   try { await api(`/admin/api/users/${id}/${action}`, {method: 'POST'}); loadUsers(userPage); }
   catch (e) { alert(e.message); }
 }
 async function userQuota(id, current) {
-  const v = prompt('单人每日配额（留空恢复全局配额）', current === null ? '' : current);
+  const v = prompt('单人每日配额（留空恢复全局/会员配额）', current === null ? '' : current);
   if (v === null) return;
   const quota = v.trim() === '' ? null : parseInt(v, 10);
   if (quota !== null && (isNaN(quota) || quota < 0)) { alert('请输入非负整数'); return; }
@@ -186,6 +253,140 @@ async function userQuota(id, current) {
     await api(`/admin/api/users/${id}/quota`, {method: 'POST', body: JSON.stringify({daily_quota: quota})});
     loadUsers(userPage);
   } catch (e) { alert(e.message); }
+}
+async function userResetToken(id) {
+  if (!confirm('确定重置该用户令牌？旧令牌立即作废，用户需用新令牌重新登录。')) return;
+  try {
+    const d = await api(`/admin/api/users/${id}/reset-token`, {method: 'POST'});
+    prompt('新令牌（仅显示一次，请转交用户）', d.token);
+  } catch (e) { alert(e.message); }
+}
+
+const orderStatusName = {pending:'待支付', paid:'已支付', expired:'已过期', failed:'失败', refunded:'已退款'};
+async function loadOrders(page) {
+  if (page < 1) page = 1;
+  orderPage = page;
+  const q = encodeURIComponent($('order-q').value.trim());
+  const st = encodeURIComponent($('order-status').value);
+  try {
+    const d = await api(`/admin/api/orders?q=${q}&status=${st}&page=${page}`);
+    $('order-total').textContent = '共 ' + d.total + ' 单';
+    $('order-page').textContent = '第 ' + d.page + ' 页';
+    const rows = d.orders.map(o => `<tr>
+      <td>${esc(o.order_id)}<br><span class="muted" title="${esc(o.user_id)}">用户 ${esc((o.user_id||'').slice(0,8))}…</span></td>
+      <td>${esc(o.product_name)}<br><span class="muted">${esc(o.product_id)}</span></td>
+      <td>${yuan(o.amount_cents)}</td>
+      <td>${o.status === 'paid' ? '<span class="badge">已支付</span>' : o.status === 'pending' ? '<span class="badge open">待支付</span>' : '<span class="badge off">' + (orderStatusName[o.status] || esc(o.status)) + '</span>'}</td>
+      <td>${esc(o.pay_type)}<br><span class="muted">${esc(o.kepay_trade_no || '')}</span></td>
+      <td>${fmtTime(o.created_at)}${o.paid_at ? '<br><span class="muted">付 ' + fmtTime(o.paid_at) + '</span>' : ''}</td>
+      <td>${o.status === 'pending' || o.status === 'expired' ? `<button class="btn" onclick="orderSync('${o.order_id}')">查单补单</button>` : ''}</td>
+      </tr>`).join('');
+    $('order-table').innerHTML = `<table><tr><th>订单号/用户</th><th>商品</th><th>金额</th><th>状态</th>
+      <th>通道/KEpay交易号</th><th>创建/支付</th><th>操作</th></tr>
+      ${rows || '<tr><td colspan="7" class="muted">暂无订单</td></tr>'}</table>`;
+  } catch (e) { if (e.message !== '请先登录') alert(e.message); }
+}
+async function orderSync(id) {
+  try {
+    const d = await api(`/admin/api/orders/${id}/sync`, {method: 'POST'});
+    alert(d.ok ? '补单成功，权益已开通' : '查单结果：' + d.status + (d.message ? '（' + d.message + '）' : ''));
+    loadOrders(orderPage);
+  } catch (e) { alert(e.message); }
+}
+
+async function loadProducts() {
+  try {
+    const d = await api('/admin/api/products');
+    const rows = d.products.map(p => `<tr>
+      <td>${esc(p.id)}</td>
+      <td><input class="small" style="width:130px" id="prod-name-${esc(p.id)}" value="${esc(p.name)}"></td>
+      <td><input class="small" id="prod-price-${esc(p.id)}" type="number" step="0.01" value="${(p.price_cents/100).toFixed(2)}"> 元</td>
+      <td><input class="small" id="prod-days-${esc(p.id)}" type="number" value="${p.membership_days}"> 天</td>
+      <td><input class="small" id="prod-credits-${esc(p.id)}" type="number" value="${p.credits}"> 次</td>
+      <td><select id="prod-enabled-${esc(p.id)}"><option value="1" ${p.enabled?'selected':''}>上架</option><option value="0" ${p.enabled?'':'selected'}>下架</option></select></td>
+      <td><button class="btn" onclick="saveProduct('${esc(p.id)}', ${p.sort})">保存</button></td></tr>`).join('');
+    $('tab-products').innerHTML = `
+      <p class="muted">收费总开关：${d.billing_enabled ? '<span class="badge">已开启</span>' : '<span class="badge off">未开启</span>'}（在「配置中心」billing_enabled 修改；开启前须先在 KEpay 后台粘贴真实支付宝公钥）</p>
+      <table><tr><th>商品ID</th><th>名称</th><th>价格</th><th>会员天数</th><th>次数包</th><th>上下架</th><th>操作</th></tr>${rows}</table>
+      <h2>新增商品</h2>
+      <div class="row">
+        <input id="prod-new-id" placeholder="商品ID 如 member_quarter">
+        <input id="prod-new-name" placeholder="名称">
+        <input id="prod-new-price" type="number" step="0.01" placeholder="价格(元)" style="width:110px">
+        <input id="prod-new-days" type="number" placeholder="会员天数" style="width:110px">
+        <input id="prod-new-credits" type="number" placeholder="次数" style="width:90px">
+        <button class="btn" onclick="addProduct()">新增</button>
+      </div>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-products').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+async function saveProduct(id, sort) {
+  const body = {id, name: $('prod-name-' + id).value,
+    price_cents: Math.round(parseFloat($('prod-price-' + id).value) * 100),
+    membership_days: parseInt($('prod-days-' + id).value, 10) || 0,
+    credits: parseInt($('prod-credits-' + id).value, 10) || 0,
+    enabled: $('prod-enabled-' + id).value === '1', sort};
+  try { await api('/admin/api/products', {method: 'POST', body: JSON.stringify(body)}); alert('已保存'); loadProducts(); }
+  catch (e) { alert(e.message); }
+}
+async function addProduct() {
+  const body = {id: $('prod-new-id').value.trim(), name: $('prod-new-name').value.trim(),
+    price_cents: Math.round(parseFloat($('prod-new-price').value) * 100),
+    membership_days: parseInt($('prod-new-days').value, 10) || 0,
+    credits: parseInt($('prod-new-credits').value, 10) || 0, enabled: true, sort: 99};
+  try { await api('/admin/api/products', {method: 'POST', body: JSON.stringify(body)}); loadProducts(); }
+  catch (e) { alert(e.message); }
+}
+
+async function loadFoods() {
+  try {
+    const d = await api('/admin/api/foods');
+    const rows = d.foods.map(f => `<tr>
+      <td><input class="small" style="width:140px" id="food-name-${f.id}" value="${esc(f.name)}"></td>
+      <td><input class="small" id="food-kcal-${f.id}" type="number" step="0.1" value="${f.kcal}"></td>
+      <td><input class="small" id="food-protein-${f.id}" type="number" step="0.1" value="${f.protein}"></td>
+      <td><input class="small" id="food-carb-${f.id}" type="number" step="0.1" value="${f.carb}"></td>
+      <td><input class="small" id="food-fat-${f.id}" type="number" step="0.1" value="${f.fat}"></td>
+      <td><input class="small" id="food-gi-${f.id}" type="number" step="0.1" value="${f.gi}"></td>
+      <td><input class="small" style="width:180px" id="food-note-${f.id}" value="${esc(f.note)}"></td>
+      <td style="white-space:nowrap"><button class="btn" onclick="saveFood(${f.id})">保存</button>
+      <button class="btn danger" onclick="deleteFood(${f.id})">删除</button></td></tr>`).join('');
+    $('tab-foods').innerHTML = `<p class="muted">营养值均为每 100g（饮料每 100ml），GI 为升糖指数。客户端经 /api/v1/foods 下发。</p>
+      <table><tr><th>名称</th><th>热量kcal</th><th>蛋白g</th><th>碳水g</th><th>脂肪g</th><th>GI</th><th>备注</th><th>操作</th></tr>${rows}</table>
+      <h2>新增食物</h2>
+      <div class="row">
+        <input id="food-new-name" placeholder="名称">
+        <input id="food-new-kcal" type="number" step="0.1" placeholder="kcal" style="width:90px">
+        <input id="food-new-protein" type="number" step="0.1" placeholder="蛋白" style="width:90px">
+        <input id="food-new-carb" type="number" step="0.1" placeholder="碳水" style="width:90px">
+        <input id="food-new-fat" type="number" step="0.1" placeholder="脂肪" style="width:90px">
+        <input id="food-new-gi" type="number" step="0.1" placeholder="GI" style="width:80px">
+        <input id="food-new-note" placeholder="备注">
+        <button class="btn" onclick="addFood()">新增</button>
+      </div>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-foods').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+async function saveFood(id) {
+  try {
+    const body = {name: $('food-name-' + id).value,
+      kcal: parseFloat($('food-kcal-' + id).value) || 0, protein: parseFloat($('food-protein-' + id).value) || 0,
+      carb: parseFloat($('food-carb-' + id).value) || 0, fat: parseFloat($('food-fat-' + id).value) || 0,
+      gi: parseFloat($('food-gi-' + id).value) || 0, note: $('food-note-' + id).value};
+    await api('/admin/api/foods/' + id, {method: 'PUT', body: JSON.stringify(body)});
+    alert('已保存');
+  } catch (e) { alert(e.message); }
+}
+async function deleteFood(id) {
+  if (!confirm('确定删除该食物？')) return;
+  try { await api('/admin/api/foods/' + id, {method: 'DELETE'}); loadFoods(); }
+  catch (e) { alert(e.message); }
+}
+async function addFood() {
+  const body = {name: $('food-new-name').value,
+    kcal: parseFloat($('food-new-kcal').value) || 0, protein: parseFloat($('food-new-protein').value) || 0,
+    carb: parseFloat($('food-new-carb').value) || 0, fat: parseFloat($('food-new-fat').value) || 0,
+    gi: parseFloat($('food-new-gi').value) || 0, note: $('food-new-note').value};
+  try { await api('/admin/api/foods', {method: 'POST', body: JSON.stringify(body)}); loadFoods(); }
+  catch (e) { alert(e.message); }
 }
 
 async function loadUsage() {
@@ -212,12 +413,24 @@ async function loadUsage() {
 
 const configFields = [
   ['vision_provider', '识别服务商', 'select:gemini,openai'],
-  ['vision_model', '模型名', 'text'],
-  ['daily_free_quota', '每日免费配额（次/人）', 'number'],
+  ['vision_model', '默认模型', 'text'],
+  ['vision_temperature', '模型温度 (0–2)', 'text'],
+  ['daily_free_quota', '免费配额（次/人/天）', 'number'],
+  ['member_daily_quota', '会员公平使用上限（次/天）', 'number'],
   ['rate_limit_per_minute', '每分钟限流（次/人）', 'number'],
   ['maintenance_mode', '维护模式', 'select:false,true'],
-  ['min_app_version', '最低 App 版本（空=不限）', 'text'],
+  ['billing_enabled', '收费总开关（KEpay）', 'select:false,true'],
+  ['kepay_type', '默认支付通道', 'select:alipay,wxpay'],
+  ['feature_diabetes', '功能开关·糖尿病管理', 'select:true,false'],
+  ['feature_glucose', '功能开关·血糖记录', 'select:true,false'],
+  ['feature_weekly_report', '功能开关·周报', 'select:true,false'],
+  ['min_app_version', '最低 App 版本 min_version（空=不限）', 'text'],
   ['announcement', '公告（空=无）', 'text'],
+  ['landing_headline', '落地页主标题', 'text'],
+  ['landing_subheadline', '落地页副标题', 'textarea'],
+  ['landing_ios_note', '落地页 iOS 说明', 'textarea'],
+  ['landing_android_url', '落地页 Android 下载链接', 'text'],
+  ['landing_windows_url', '落地页 Windows 下载链接', 'text'],
   ['model_prices', '模型价格 JSON（$/1M token）', 'textarea'],
 ];
 async function loadConfig() {
@@ -265,7 +478,28 @@ async function feedbackDone(id) {
   catch (e) { alert(e.message); }
 }
 
-// 启动：尝试拉概览判断是否已登录。
+async function loadSystem() {
+  try {
+    const d = await api('/admin/api/system');
+    const gb = n => (n / 1073741824).toFixed(2) + ' GB';
+    const keyBadge = ok => ok ? '<span class="badge">已配置</span>' : '<span class="badge off">未配置</span>';
+    const events = d.events.map(e => `<tr><td>${fmtTime(e.time)}</td><td>${esc(e.source)}</td><td>${esc(e.text)}</td></tr>`).join('');
+    $('tab-system').innerHTML = `<div class="cards">
+      ${card('版本', esc(d.version), '启动 ' + fmtTime(d.started_at))}
+      ${card('数据库', d.db_ok ? '正常' : '异常', (d.db_size_bytes/1024).toFixed(0) + ' KB')}
+      ${card('磁盘可用', gb(d.disk_free_bytes), '总量 ' + gb(d.disk_total_bytes))}
+      ${card('最近备份', d.backup.latest_at ? fmtTime(d.backup.latest_at) : '无', esc(d.backup.latest_file || d.backup.dir) + ' · 共 ' + d.backup.count + ' 份')}
+      </div>
+      <h2>上游 Key</h2>
+      <table><tr><th>Gemini</th><th>OpenAI</th><th>KEpay 商户</th><th>收费开关</th></tr>
+      <tr><td>${keyBadge(d.keys.gemini)}</td><td>${keyBadge(d.keys.openai)}</td><td>${keyBadge(d.keys.kepay)}</td>
+      <td>${d.billing_enabled ? '<span class="badge">已开启</span>' : '<span class="badge off">未开启</span>'}</td></tr></table>
+      <h2>最近事件（审计 + 识别失败）</h2>
+      <table><tr><th>时间</th><th>来源</th><th>内容</th></tr>${events || '<tr><td colspan="3" class="muted">暂无事件</td></tr>'}</table>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-system').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+
+// 启动：尝试拉看板判断是否已登录。
 api('/admin/api/overview').then(() => showApp()).catch(() => showLogin());
 </script>
 </body>

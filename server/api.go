@@ -35,10 +35,20 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/refine", s.handleRefine)
 	mux.HandleFunc("GET /api/v1/config", s.handleConfig)
 	mux.HandleFunc("POST /api/v1/feedback", s.handleFeedback)
+	mux.HandleFunc("POST /api/v1/sync/push", s.handleSyncPush)
+	mux.HandleFunc("GET /api/v1/sync/pull", s.handleSyncPull)
+	mux.HandleFunc("GET /api/v1/foods", s.handleFoods)
+	mux.HandleFunc("GET /api/v1/products", s.handleProducts)
+	mux.HandleFunc("POST /api/v1/orders", s.handleCreateOrder)
+	mux.HandleFunc("GET /api/v1/orders", s.handleMyOrders)
+	mux.HandleFunc("GET /api/v1/me", s.handleMe)
+	mux.HandleFunc("GET /api/v1/pay/notify", s.handlePayNotify)
+	mux.HandleFunc("POST /api/v1/pay/notify", s.handlePayNotify)
+	mux.HandleFunc("GET /pay/return", s.handlePayReturn)
 	mux.HandleFunc("GET /admin", s.handleAdminPage)
 	mux.HandleFunc("POST /admin/api/login", s.handleAdminLogin)
 	mux.HandleFunc("POST /admin/api/logout", s.adminAuth(s.handleAdminLogout))
-	mux.HandleFunc("GET /admin/api/overview", s.adminAuth(s.handleAdminOverview))
+	mux.HandleFunc("GET /admin/api/overview", s.adminAuth(s.handleAdminDashboard))
 	mux.HandleFunc("GET /admin/api/users", s.adminAuth(s.handleAdminUsers))
 	mux.HandleFunc("POST /admin/api/users/{id}/disable", s.adminAuth(s.handleAdminUserDisable))
 	mux.HandleFunc("POST /admin/api/users/{id}/enable", s.adminAuth(s.handleAdminUserEnable))
@@ -49,6 +59,17 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("GET /admin/api/feedback", s.adminAuth(s.handleAdminFeedbackList))
 	mux.HandleFunc("POST /admin/api/feedback/{id}/done", s.adminAuth(s.handleAdminFeedbackDone))
 	mux.HandleFunc("GET /admin/api/audit", s.adminAuth(s.handleAdminAudit))
+	mux.HandleFunc("GET /admin/api/users/{id}", s.adminAuth(s.handleAdminUserDetail))
+	mux.HandleFunc("POST /admin/api/users/{id}/reset-token", s.adminAuth(s.handleAdminUserResetToken))
+	mux.HandleFunc("GET /admin/api/foods", s.adminAuth(s.handleAdminFoodsList))
+	mux.HandleFunc("POST /admin/api/foods", s.adminAuth(s.handleAdminFoodCreate))
+	mux.HandleFunc("PUT /admin/api/foods/{id}", s.adminAuth(s.handleAdminFoodUpdate))
+	mux.HandleFunc("DELETE /admin/api/foods/{id}", s.adminAuth(s.handleAdminFoodDelete))
+	mux.HandleFunc("GET /admin/api/products", s.adminAuth(s.handleAdminProductsList))
+	mux.HandleFunc("POST /admin/api/products", s.adminAuth(s.handleAdminProductUpsert))
+	mux.HandleFunc("GET /admin/api/orders", s.adminAuth(s.handleAdminOrders))
+	mux.HandleFunc("POST /admin/api/orders/{id}/sync", s.adminAuth(s.handleAdminOrderSync))
+	mux.HandleFunc("GET /admin/api/system", s.adminAuth(s.handleAdminSystem))
 	return mux
 }
 
@@ -155,9 +176,9 @@ func (s *server) authUser(w http.ResponseWriter, r *http.Request) *user {
 	var u user
 	var disabled int
 	err := s.db.QueryRow(
-		`SELECT id,platform,app_version,is_disabled,daily_quota,created_at,last_seen_at
+		`SELECT id,platform,app_version,is_disabled,daily_quota,created_at,last_seen_at,nickname,membership_until,credits
 		 FROM users WHERE token_hash=?`, hashToken(token)).
-		Scan(&u.ID, &u.Platform, &u.AppVersion, &disabled, &u.DailyQuota, &u.CreatedAt, &u.LastSeenAt)
+		Scan(&u.ID, &u.Platform, &u.AppVersion, &disabled, &u.DailyQuota, &u.CreatedAt, &u.LastSeenAt, &u.Nickname, &u.MembershipUntil, &u.Credits)
 	if err == sql.ErrNoRows {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "登录令牌无效，请重新打开 App")
 		return nil
@@ -182,9 +203,9 @@ func (s *server) optionalUser(r *http.Request) *user {
 	var u user
 	var disabled int
 	err := s.db.QueryRow(
-		`SELECT id,platform,app_version,is_disabled,daily_quota,created_at,last_seen_at
+		`SELECT id,platform,app_version,is_disabled,daily_quota,created_at,last_seen_at,nickname,membership_until,credits
 		 FROM users WHERE token_hash=?`, hashToken(token)).
-		Scan(&u.ID, &u.Platform, &u.AppVersion, &disabled, &u.DailyQuota, &u.CreatedAt, &u.LastSeenAt)
+		Scan(&u.ID, &u.Platform, &u.AppVersion, &disabled, &u.DailyQuota, &u.CreatedAt, &u.LastSeenAt, &u.Nickname, &u.MembershipUntil, &u.Credits)
 	if err != nil {
 		return nil
 	}
@@ -250,15 +271,32 @@ func (s *server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	cfg := s.loadConfig()
+	u := s.optionalUser(r)
 	resp := map[string]any{
 		"announcement":     cfg.Announcement,
+		"min_version":      cfg.MinAppVersion,
 		"min_app_version":  cfg.MinAppVersion,
 		"maintenance_mode": cfg.Maintenance,
 		"daily_free_quota": cfg.DailyFreeQuota,
+		"daily_quota":      cfg.DailyFreeQuota,
+		"default_model":    cfg.Model,
+		"billing_enabled":  cfg.BillingEnabled,
+		"features":         s.effectiveFeatures(u, cfg),
+		"feature_switches": cfg.Features,
+		"is_member":        false,
+		"membership_until": nil,
+		"credits":          0,
 		"remaining_today":  nil,
+		"server_time":      s.serverTimeMs(),
 	}
-	if u := s.optionalUser(r); u != nil {
+	if u != nil {
 		resp["remaining_today"] = s.remainingToday(u, cfg)
+		resp["daily_quota"] = u.quotaFor(cfg, s.now())
+		resp["is_member"] = u.isMember(s.now())
+		resp["credits"] = u.Credits
+		if u.MembershipUntil != "" {
+			resp["membership_until"] = u.MembershipUntil
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -407,9 +445,22 @@ func (s *server) handleVision(w http.ResponseWriter, r *http.Request, mode strin
 		fail(http.StatusTooManyRequests, "rate_limited", "请求太频繁，请稍后再试")
 		return
 	}
-	if s.remainingToday(u, cfg) <= 0 {
-		fail(http.StatusTooManyRequests, "quota_exceeded", "今日免费识别次数已用完，明天再来")
+	usedBefore := s.usedToday(u.ID)
+	quota := u.quotaFor(cfg, s.now())
+	if usedBefore >= quota && u.Credits <= 0 {
+		msg := "今日免费识别次数已用完，明天再来"
+		if u.isMember(s.now()) {
+			msg = "今日识别次数已达公平使用上限，明天再来"
+		}
+		fail(http.StatusTooManyRequests, "quota_exceeded", msg)
 		return
+	}
+	// 超出当日配额时用次数包余额抵扣（计数口径与 recordUsage 一致）。
+	deductCredit := func(counted bool) {
+		if counted && usedBefore >= quota && u.Credits > 0 {
+			_, _ = s.db.Exec(`UPDATE users SET credits=MAX(0,credits-1) WHERE id=?`, u.ID)
+			u.Credits--
+		}
 	}
 
 	var prompt string
@@ -435,6 +486,7 @@ func (s *server) handleVision(w http.ResponseWriter, r *http.Request, mode strin
 		// 无 Key 时未真正发出上游调用，不计数；其余失败已发出调用，计数防薅。
 		counted := !errors.Is(err, errNoUpstreamKey)
 		s.recordUsage(u.ID, cfg.Model, mode, "failed", "upstream_error", counted, latency, inTok, outTok, cost)
+		deductCredit(counted)
 		w.Header().Set("X-Quota-Remaining", strconv.Itoa(s.remainingToday(u, cfg)))
 		writeError(w, http.StatusBadGateway, "upstream_error", "识别服务暂时不可用："+err.Error())
 		return
@@ -443,12 +495,14 @@ func (s *server) handleVision(w http.ResponseWriter, r *http.Request, mode strin
 	result, err := normalizeAnalysis(text)
 	if err != nil {
 		s.recordUsage(u.ID, cfg.Model, mode, "failed", "upstream_error", true, latency, inTok, outTok, cost)
+		deductCredit(true)
 		w.Header().Set("X-Quota-Remaining", strconv.Itoa(s.remainingToday(u, cfg)))
 		writeError(w, http.StatusBadGateway, "upstream_error", "识别失败："+err.Error()+"，请重试")
 		return
 	}
 
 	s.recordUsage(u.ID, cfg.Model, mode, "success", "", true, latency, inTok, outTok, cost)
+	deductCredit(true)
 	w.Header().Set("X-Quota-Remaining", strconv.Itoa(s.remainingToday(u, cfg)))
 	writeJSON(w, http.StatusOK, result)
 }

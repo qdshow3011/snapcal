@@ -1,11 +1,17 @@
 name: android-release
 
-# Manual dispatch: builds release APK + AAB as artifacts.
-# Signing: uses keystore secrets when present
-# (ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
-#  ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD), otherwise debug-signed
-# and the artifact name says so. Debug-signed builds install for
-# testing but cannot go to Google Play.
+# Manual dispatch: builds the release APK (+ AAB) and publishes them
+# as a GitHub Release (tag android-v<version>, asset
+# SnapCal-Android-<version>.apk). Version is read from pubspec.yaml,
+# never hard-coded here.
+#
+# Signing: keystore comes from GitHub secrets
+#   ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD /
+#   ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
+# (keystore + passwords live root-only on the Tokyo server at
+# /root/snapcal-android-keystore/). Without the secrets the build is
+# debug-signed, uploaded as a clearly-named artifact for testing
+# only, and NO GitHub Release is published.
 on:
   workflow_dispatch:
     inputs:
@@ -14,9 +20,18 @@ on:
         required: false
         type: string
         default: ''
+      expected_version:
+        description: 'Optional expected version (e.g. 1.1.0); fails if pubspec differs'
+        required: false
+        type: string
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -27,6 +42,27 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Read version from pubspec (single source of truth)
+        id: ver
+        env:
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          BUILD_OVERRIDE: ${{ inputs.build_number }}
+        run: |
+          line=$(grep -E '^version:' pubspec.yaml | head -1)
+          version=$(echo "$line" | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          build=$(echo "$line" | sed -nE 's/^version:[^+]+\+([0-9]+).*/\1/p')
+          if ! echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::pubspec version '$version' is not x.y.z"; exit 1
+          fi
+          if [ -n "$EXPECTED_VERSION" ] && [ "$EXPECTED_VERSION" != "$version" ]; then
+            echo "::error::version mismatch: pubspec=$version expected=$EXPECTED_VERSION"; exit 1
+          fi
+          if [ -n "$BUILD_OVERRIDE" ]; then build="$BUILD_OVERRIDE"; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=${build:-1}" >> "$GITHUB_OUTPUT"
+          echo "apk=SnapCal-Android-$version.apk" >> "$GITHUB_OUTPUT"
+          echo "aab=SnapCal-Android-$version.aab" >> "$GITHUB_OUTPUT"
+          echo "Building SnapCal Android $version+$build"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,18 +105,38 @@ jobs:
           keyAlias=$KEY_ALIAS
           storeFile=release.keystore
           EOF2
+      - name: Warn when signing secrets are missing
+        if: env.HAS_KEYSTORE != 'true'
+        run: |
+          echo "::warning::ANDROID_KEYSTORE_* secrets not configured - this build is DEBUG-signed, artifact only, no GitHub Release will be published. Fill the 4 secrets (see /root/snapcal-android-keystore/README.txt on the Tokyo server) and re-run."
       - run: flutter pub get
       - name: Build APK and AAB
-        env:
-          BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
-          flutter build apk --release --dart-define=APP_BUILD=${BUILD_NUMBER:-1}
-          flutter build appbundle --release --dart-define=APP_BUILD=${BUILD_NUMBER:-1}
+          flutter build apk --release --dart-define=APP_BUILD=${{ steps.ver.outputs.build }}
+          flutter build appbundle --release --dart-define=APP_BUILD=${{ steps.ver.outputs.build }}
+      - name: Rename outputs to release asset names
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "${{ steps.ver.outputs.apk }}"
+          cp build/app/outputs/bundle/release/app-release.aab "${{ steps.ver.outputs.aab }}"
+          ls -la "${{ steps.ver.outputs.apk }}" "${{ steps.ver.outputs.aab }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: snapcal-android-${{ env.HAS_KEYSTORE == 'true' && 'release-signed' || 'DEBUG-signed' }}
+          name: snapcal-android-${{ steps.ver.outputs.version }}-${{ env.HAS_KEYSTORE == 'true' && 'release-signed' || 'DEBUG-signed' }}
           path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/bundle/release/app-release.aab
+            ${{ steps.ver.outputs.apk }}
+            ${{ steps.ver.outputs.aab }}
           if-no-files-found: error
           retention-days: 30
+      - name: Publish GitHub Release (signed builds only)
+        if: env.HAS_KEYSTORE == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ steps.ver.outputs.version }}
+          name: 拍卡记 SnapCal Android v${{ steps.ver.outputs.version }}
+          body: |
+            Android 安装包：下载 ${{ steps.ver.outputs.apk }} 后直接安装（正式签名）。
+            AAB（${{ steps.ver.outputs.aab }}）供应用商店上架使用。
+          files: |
+            ${{ steps.ver.outputs.apk }}
+            ${{ steps.ver.outputs.aab }}
+          fail_on_unmatched_files: true

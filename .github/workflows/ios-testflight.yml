@@ -194,14 +194,18 @@ jobs:
               global patched
               if 'PRODUCT_BUNDLE_IDENTIFIER = net.workbao.snapcal;' not in block.group(0):
                   return block.group(0)
-              out = re.sub(r'DEVELOPMENT_TEAM = "[^"]*";', f'DEVELOPMENT_TEAM = "{team}";', block.group(0))
-              if 'DEVELOPMENT_TEAM' not in out:
-                  out = out.replace('CODE_SIGN_STYLE = Automatic;',
-                      f'CODE_SIGN_STYLE = Automatic;\n\t\t\t\tDEVELOPMENT_TEAM = "{team}";', 1)
-              out = out.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;')
-              out = out.replace('CODE_SIGN_STYLE = Manual;',
-                  'CODE_SIGN_STYLE = Manual;\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
-                  f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{name}";', 1)
+              out = block.group(0)
+              # Drop any existing signing keys, then insert the full set
+              # after the bundle id line (Runner configs may have none).
+              out = re.sub(r'\n\t\t\t\t(DEVELOPMENT_TEAM|CODE_SIGN_STYLE|CODE_SIGN_IDENTITY|PROVISIONING_PROFILE_SPECIFIER) = [^;]*;', '', out)
+              out = out.replace('"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "iPhone Developer";',
+                                '"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";')
+              insert = (f'PRODUCT_BUNDLE_IDENTIFIER = net.workbao.snapcal;'
+                        f'\n\t\t\t\tDEVELOPMENT_TEAM = "{team}";'
+                        f'\n\t\t\t\tCODE_SIGN_STYLE = Manual;'
+                        f'\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
+                        f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{name}";')
+              out = out.replace('PRODUCT_BUNDLE_IDENTIFIER = net.workbao.snapcal;', insert, 1)
               patched += 1
               return out
           text = re.sub(r'\t\t[0-9A-Fa-f]{24} /\* [^*]+ \*/ = \{.*?\n\t\t\};', patch, text, flags=re.S)

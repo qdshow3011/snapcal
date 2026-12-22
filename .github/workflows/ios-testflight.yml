@@ -4,7 +4,7 @@
 # - CLOUD: APPLE_TEAM_ID + the three App Store Connect API secrets.
 #   tool/ci_asc_signing.py mints a distribution certificate + App
 #   Store profile through the ASC API (registering the Bundle ID
-#   com.snapcal.app if needed), then archive + export with manual
+#   net.workbao.snapcal if needed), then archive + export with manual
 #   signing; upload to TestFlight when upload_testflight is true.
 #   The ASC app record itself must exist first (created once in the
 #   App Store Connect web UI; the API cannot create apps).
@@ -192,7 +192,7 @@ jobs:
           patched = 0
           def patch(block):
               global patched
-              if 'PRODUCT_BUNDLE_IDENTIFIER = com.snapcal.app;' not in block.group(0):
+              if 'PRODUCT_BUNDLE_IDENTIFIER = net.workbao.snapcal;' not in block.group(0):
                   return block.group(0)
               out = re.sub(r'DEVELOPMENT_TEAM = "[^"]*";', f'DEVELOPMENT_TEAM = "{team}";', block.group(0))
               if 'DEVELOPMENT_TEAM' not in out:
@@ -225,7 +225,7 @@ jobs:
               'teamID': os.environ['APPLE_TEAM_ID'],
               'signingStyle': 'manual',
               'signingCertificate': 'Apple Distribution',
-              'provisioningProfiles': {'com.snapcal.app': os.environ['MAIN_PROFILE_NAME']},
+              'provisioningProfiles': {'net.workbao.snapcal': os.environ['MAIN_PROFILE_NAME']},
               'destination': 'export',
               'uploadSymbols': True,
               'stripSwiftSymbols': True,

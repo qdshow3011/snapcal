@@ -11,7 +11,7 @@ only APPLE_TEAM_ID + the three ASC API secrets.
 
 Outputs (into $RUNNER_TEMP): distribution.p12, main.mobileprovision;
 profile name/UUID and the p12 password are appended to $GITHUB_ENV.
-The Bundle ID com.snapcal.app is registered via the API if missing.
+The Bundle ID net.workbao.snapcal is registered via the API if missing.
 Previous distribution certificates are revoked first: an individual
 account may hold only one, and CI is the only signer on this account
 (the same behaviour as the BestHubs/OpenHubs pipelines; installed
@@ -30,7 +30,7 @@ import urllib.request
 
 API = "https://api.appstoreconnect.apple.com"
 CERT_NAME = "SnapCal CI"
-BUNDLE_ID = "com.snapcal.app"
+BUNDLE_ID = "net.workbao.snapcal"
 PROFILE_NAME = "SnapCal CI App"
 
 

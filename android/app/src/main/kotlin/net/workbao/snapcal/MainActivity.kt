@@ -1,4 +1,4 @@
-package com.snapcal.app
+package net.workbao.snapcal
 
 import io.flutter.embedding.android.FlutterActivity
 

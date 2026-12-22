@@ -19,7 +19,7 @@
 
 - `lib/` 客户端（Riverpod 2，Material 3，零图表依赖）
 - `server/` Go 服务器：API + 管理后台 + SQLite，部署见 `server/README.md`
-- `ios/`、`android/` 平台壳（Bundle ID / applicationId `com.snapcal.app`，应用名「拍卡记」）
+- `ios/`、`android/` 平台壳（Bundle ID / applicationId `net.workbao.snapcal`，应用名「拍卡记」）
 - `tool/generate_icons.py` 生成图标与启动图（仓库只存文本，CI 构建前生成 PNG）
 - `tool/ci_asc_signing.py` CI 云签名（ASC API 建证书与描述文件）
 - `.github/workflows/` CI（格式/分析/测试 + 服务器测试）、`ios-testflight`（手动触发，签名构建并可选上传 TestFlight）、`android-release`（手动触发，APK+AAB）
@@ -39,7 +39,7 @@ cd server && go vet ./... && go test ./...
 
 ## 发行
 
-- **iOS / TestFlight**：仓库 secrets 配齐 `APPLE_TEAM_ID`、`APP_STORE_CONNECT_KEY_ID`、`APP_STORE_CONNECT_ISSUER_ID`、`APP_STORE_CONNECT_PRIVATE_KEY` 后，Actions 手动运行 `ios-testflight`（勾选 upload 即上传）。前提：App Store Connect 已建 App 记录（Bundle ID `com.snapcal.app`；Bundle ID 注册可由 CI 自动完成，App 记录必须在网页建）。无 secrets 时该工作流只做未签名编译检查。
+- **iOS / TestFlight**：仓库 secrets 配齐 `APPLE_TEAM_ID`、`APP_STORE_CONNECT_KEY_ID`、`APP_STORE_CONNECT_ISSUER_ID`、`APP_STORE_CONNECT_PRIVATE_KEY` 后，Actions 手动运行 `ios-testflight`（勾选 upload 即上传）。前提：App Store Connect 已建 App 记录（Bundle ID `net.workbao.snapcal`；Bundle ID 注册可由 CI 自动完成，App 记录必须在网页建）。无 secrets 时该工作流只做未签名编译检查。
 - **Android**：Actions 手动运行 `android-release`；配齐 `ANDROID_KEYSTORE_BASE64` 等 4 个 secrets 出正式签名包，否则 debug 签名（仅供测试）。
 - 版本：`pubspec.yaml` 的 `version: 1.0.0+<build>`，工作流可传 build_number 覆盖；App 内版本号带 build 号。
 

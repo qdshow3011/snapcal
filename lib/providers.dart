@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/constants/app_constants.dart';
 import 'core/utils/date_utils.dart';
 import 'core/utils/nutrition_calc.dart';
 import 'models/app_settings.dart';
 import 'models/meal_models.dart';
 import 'services/meal_repository.dart';
+import 'services/secure_store.dart';
+import 'services/server_vision_service.dart';
 import 'services/vision_nutrition_service.dart';
 
 /// 在 main() 中通过 overrideWithValue 注入已初始化的 SharedPreferences。
@@ -15,8 +18,27 @@ final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   );
 });
 
+/// 安全存储（API Key / 服务器令牌）；测试可 override 为内存实现。
+final secureStoreProvider = Provider<SecureStore>((ref) {
+  return FlutterSecureStore();
+});
+
+/// main() 启动时预载的密钥（安全存储缓存），供 readSettings 同步读取。
+final preloadedSecretsProvider = Provider<Map<String, String>>((ref) {
+  return const <String, String>{};
+});
+
 final mealRepositoryProvider = Provider<MealRepository>((ref) {
-  return LocalJsonMealRepository(ref.watch(sharedPreferencesProvider));
+  return LocalJsonMealRepository(
+    ref.watch(sharedPreferencesProvider),
+    secureStore: ref.watch(secureStoreProvider),
+    preloadedSecrets: ref.watch(preloadedSecretsProvider),
+  );
+});
+
+/// 拍卡记服务器客户端（意见反馈等）。
+final serverClientProvider = Provider<SnapCalServerClient>((ref) {
+  return SnapCalServerClient(secureStore: ref.watch(secureStoreProvider));
 });
 
 /// 应用设置（识别引擎、密钥、个人目标）。
@@ -27,8 +49,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 
   Future<void> _save(AppSettings next) async {
-    state = next;
+    // 先落盘成功再更新 state，失败时抛错给 UI 且状态不变。
     await ref.read(mealRepositoryProvider).writeSettings(next);
+    state = next;
   }
 
   Future<void> setEngine(RecognitionEngine engine) {
@@ -103,7 +126,30 @@ class SettingsNotifier extends Notifier<AppSettings> {
     );
   }
 
-  Future<void> resetAll() => _save(const AppSettings());
+  /// 记录已同意 AI 数据发送（非演示引擎首次识别前确认后调用）。
+  Future<void> setAiConsentGiven() {
+    if (state.aiConsentGiven) return Future<void>.value();
+    return _save(state.copyWith(aiConsentGiven: true));
+  }
+
+  /// 清除密钥并重置设置（引擎配置回到默认，记录与个人目标保留）。
+  Future<void> clearSecretsAndReset() async {
+    await ref.read(mealRepositoryProvider).clearSecrets();
+    await _save(
+      state.copyWith(
+        engine: RecognitionEngine.server,
+        geminiApiKey: '',
+        openaiApiKey: '',
+        supabaseUrl: '',
+        supabaseAnonKey: '',
+        geminiModel: AppConstants.defaultGeminiModel,
+        openAiModel: AppConstants.defaultOpenAiModel,
+        aiConsentGiven: false,
+      ),
+    );
+  }
+
+  Future<void> resetAll() => clearSecretsAndReset();
 }
 
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
@@ -122,8 +168,9 @@ class EntriesNotifier extends AsyncNotifier<List<MealEntry>> {
   Future<void> _persist(List<MealEntry> entries) async {
     final sorted = [...entries]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    state = AsyncValue.data(sorted);
+    // 先落盘成功再更新 state，失败抛错给 UI、界面不假装已保存。
     await ref.read(mealRepositoryProvider).writeEntries(sorted);
+    state = AsyncValue.data(sorted);
   }
 
   Future<void> addEntry(MealEntry entry) {
@@ -154,7 +201,10 @@ final entriesProvider = AsyncNotifierProvider<EntriesNotifier, List<MealEntry>>(
 /// 根据当前设置生成识别服务。
 final visionServiceProvider = Provider<VisionNutritionService>((ref) {
   final settings = ref.watch(settingsProvider);
-  return buildVisionService(settings);
+  return buildVisionService(
+    settings,
+    secureStore: ref.watch(secureStoreProvider),
+  );
 });
 
 /// 首页当前查看的日期（默认今天）。
@@ -174,8 +224,10 @@ final entriesForDayProvider =
   return filtered;
 });
 
-/// 某一天的营养素合计。
+/// 某一天的营养素合计（演示记录不计入，避免污染真实数据）。
 final dayTotalsProvider = Provider.family<MacroTotals, DateTime>((ref, day) {
   final entries = ref.watch(entriesForDayProvider(day));
-  return MacroTotals.fromItems(entries.expand((entry) => entry.items));
+  return MacroTotals.fromItems(
+    entries.where((entry) => !entry.isDemo).expand((entry) => entry.items),
+  );
 });

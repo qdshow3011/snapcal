@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拍卡记 · 管理后台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#101613;color:#e6efe9;font-size:14px}
+a{color:#7fd6a4}
+header{display:flex;align-items:center;gap:16px;padding:14px 20px;background:#16201a;border-bottom:1px solid #243329;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{background:none;border:1px solid transparent;color:#b7cdc0;padding:6px 14px;border-radius:8px;cursor:pointer;font-size:14px}
+nav button.active{background:#1e3a2a;color:#fff;border-color:#2c5240}
+main{padding:20px;max-width:1100px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px}
+.card{background:#16201a;border:1px solid #243329;border-radius:12px;padding:16px}
+.card .label{color:#93a89b;font-size:13px}
+.card .value{font-size:26px;font-weight:600;margin-top:6px}
+.card .sub{color:#93a89b;font-size:12px;margin-top:4px}
+table{width:100%;border-collapse:collapse;background:#16201a;border:1px solid #243329;border-radius:12px;overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid #1e2c23;word-break:break-all}
+th{color:#93a89b;font-weight:500;background:#131c16}
+button.btn{background:#1e3a2a;color:#dff2e5;border:1px solid #2c5240;padding:5px 12px;border-radius:8px;cursor:pointer}
+button.btn.danger{background:#3a1e1e;border-color:#5a2c2c;color:#f2dede}
+button.btn:hover{filter:brightness(1.2)}
+input,select,textarea{background:#0d130f;border:1px solid #2c3d33;color:#e6efe9;border-radius:8px;padding:8px 10px;font-size:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+h2{font-size:16px;margin:22px 0 10px}
+.muted{color:#93a89b}
+.err{color:#ff9c9c}
+#login{max-width:340px;margin:12vh auto;background:#16201a;border:1px solid #243329;border-radius:14px;padding:28px}
+#login h1{font-size:19px;margin:0 0 18px}
+#login input{width:100%;margin-bottom:12px}
+#login button{width:100%;padding:10px;font-size:15px}
+.form-grid{display:grid;grid-template-columns:180px 1fr;gap:12px 16px;align-items:center;max-width:720px}
+.form-grid label{color:#b7cdc0}
+.badge{display:inline-block;padding:1px 8px;border-radius:10px;background:#1e3a2a;color:#a9e5c2;font-size:12px}
+.badge.off{background:#3a1e1e;color:#f0b8b8}
+.badge.open{background:#3a341e;color:#f0e0a8}
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <h1>拍卡记 · 管理后台</h1>
+  <input id="login-user" placeholder="用户名" autocomplete="username">
+  <input id="login-pass" type="password" placeholder="密码" autocomplete="current-password">
+  <button class="btn" onclick="doLogin()">登录</button>
+  <p id="login-err" class="err"></p>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>拍卡记 SnapCal</h1>
+  <nav id="tabs">
+    <button data-tab="overview" class="active">概览</button>
+    <button data-tab="users">用户</button>
+    <button data-tab="usage">用量</button>
+    <button data-tab="config">配置</button>
+    <button data-tab="feedback">反馈</button>
+  </nav>
+  <span style="flex:1"></span>
+  <button class="btn" onclick="doLogout()">退出</button>
+</header>
+<main>
+  <section id="tab-overview"></section>
+  <section id="tab-users" hidden>
+    <div class="row">
+      <input id="user-q" placeholder="搜索用户 ID / 平台" style="width:260px">
+      <button class="btn" onclick="loadUsers(1)">搜索</button>
+      <span class="muted" id="user-total"></span>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="loadUsers(userPage-1)">上一页</button>
+      <span id="user-page" class="muted"></span>
+      <button class="btn" onclick="loadUsers(userPage+1)">下一页</button>
+    </div>
+    <div id="user-table"></div>
+  </section>
+  <section id="tab-usage" hidden></section>
+  <section id="tab-config" hidden>
+    <div class="form-grid" id="config-form"></div>
+    <div class="row" style="margin-top:18px">
+      <button class="btn" onclick="saveConfig()">保存配置（立即生效）</button>
+      <span id="config-msg" class="muted"></span>
+    </div>
+  </section>
+  <section id="tab-feedback" hidden></section>
+</main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = s => s ? new Date(s).toLocaleString('zh-CN', {hour12:false}) : '';
+let userPage = 1;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...opts});
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { showLogin(); throw new Error('请先登录'); }
+  if (!res.ok) throw new Error((data.error && data.error.message) || ('请求失败 ' + res.status));
+  return data;
+}
+function showLogin() { $('login').hidden = false; $('app').hidden = true; }
+function showApp() { $('login').hidden = true; $('app').hidden = false; loadOverview(); }
+
+async function doLogin() {
+  $('login-err').textContent = '';
+  try {
+    await api('/admin/api/login', {method: 'POST', body: JSON.stringify({
+      username: $('login-user').value.trim(), password: $('login-pass').value})});
+    showApp();
+  } catch (e) { $('login-err').textContent = e.message; }
+}
+$('login-pass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+async function doLogout() {
+  await fetch('/admin/api/logout', {method: 'POST'}).catch(() => {});
+  showLogin();
+}
+
+document.querySelectorAll('#tabs button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b === btn));
+    ['overview','users','usage','config','feedback'].forEach(t => $('tab-' + t).hidden = t !== btn.dataset.tab);
+    ({overview: loadOverview, users: () => loadUsers(userPage), usage: loadUsage,
+      config: loadConfig, feedback: loadFeedback})[btn.dataset.tab]();
+  };
+});
+
+function statCards(title, st) {
+  const rate = st.calls ? (st.success_rate * 100).toFixed(1) + '%' : '—';
+  return `<h2>${title}</h2><div class="cards">
+    <div class="card"><div class="label">识别调用</div><div class="value">${st.calls}</div><div class="sub">成功 ${st.success}</div></div>
+    <div class="card"><div class="label">成功率</div><div class="value">${rate}</div></div>
+    <div class="card"><div class="label">估算费用</div><div class="value">$${st.cost_usd.toFixed(4)}</div></div>
+    <div class="card"><div class="label">活跃用户</div><div class="value">${st.active_users}</div><div class="sub">新增 ${st.new_users}</div></div>
+  </div>`;
+}
+async function loadOverview() {
+  try {
+    const d = await api('/admin/api/overview');
+    $('tab-overview').innerHTML =
+      statCards('今日', d.today) + statCards('近 7 天', d.last_7_days) +
+      `<p class="muted" style="margin-top:18px">累计注册用户：${d.total_users}</p>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-overview').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+
+async function loadUsers(page) {
+  if (page < 1) page = 1;
+  userPage = page;
+  const q = encodeURIComponent($('user-q').value.trim());
+  try {
+    const d = await api(`/admin/api/users?q=${q}&page=${page}`);
+    $('user-total').textContent = '共 ' + d.total + ' 人';
+    $('user-page').textContent = '第 ' + d.page + ' 页';
+    const rows = d.users.map(u => `<tr>
+      <td title="${esc(u.id)}">${esc(u.id.slice(0, 8))}…</td>
+      <td>${esc(u.platform) || '—'}<br><span class="muted">${esc(u.app_version)}</span></td>
+      <td>${u.is_disabled ? '<span class="badge off">已封禁</span>' : '<span class="badge">正常</span>'}</td>
+      <td>${u.today_used} / ${u.daily_quota === null ? '全局' : u.daily_quota}</td>
+      <td>${u.total_calls}</td><td>$${u.total_cost_usd.toFixed(4)}</td>
+      <td>${fmtTime(u.created_at)}<br><span class="muted">活跃 ${fmtTime(u.last_seen_at)}</span></td>
+      <td style="white-space:nowrap">
+        ${u.is_disabled
+          ? `<button class="btn" onclick="userAction('${u.id}','enable')">解封</button>`
+          : `<button class="btn danger" onclick="userAction('${u.id}','disable')">封禁</button>`}
+        <button class="btn" onclick="userQuota('${u.id}', ${u.daily_quota === null ? 'null' : u.daily_quota})">配额</button>
+      </td></tr>`).join('');
+    $('user-table').innerHTML = `<table><tr><th>ID</th><th>平台/版本</th><th>状态</th>
+      <th>今日用量/配额</th><th>累计调用</th><th>累计费用</th><th>注册/活跃</th><th>操作</th></tr>
+      ${rows || '<tr><td colspan="8" class="muted">暂无用户</td></tr>'}</table>`;
+  } catch (e) { if (e.message !== '请先登录') alert(e.message); }
+}
+async function userAction(id, action) {
+  if (action === 'disable' && !confirm('确定封禁该用户？封禁后其识别请求将被拒绝。')) return;
+  try { await api(`/admin/api/users/${id}/${action}`, {method: 'POST'}); loadUsers(userPage); }
+  catch (e) { alert(e.message); }
+}
+async function userQuota(id, current) {
+  const v = prompt('单人每日配额（留空恢复全局配额）', current === null ? '' : current);
+  if (v === null) return;
+  const quota = v.trim() === '' ? null : parseInt(v, 10);
+  if (quota !== null && (isNaN(quota) || quota < 0)) { alert('请输入非负整数'); return; }
+  try {
+    await api(`/admin/api/users/${id}/quota`, {method: 'POST', body: JSON.stringify({daily_quota: quota})});
+    loadUsers(userPage);
+  } catch (e) { alert(e.message); }
+}
+
+async function loadUsage() {
+  try {
+    const d = await api('/admin/api/usage');
+    const daily = d.daily.map(x => `<tr><td>${x.date}</td><td>${x.calls}</td><td>${x.success}</td><td>$${x.cost_usd.toFixed(4)}</td></tr>`).join('');
+    const models = d.by_model.map(x => `<tr><td>${esc(x.model)}</td><td>${x.calls}</td><td>${x.success}</td>
+      <td>${x.input_tokens}</td><td>${x.output_tokens}</td><td>$${x.cost_usd.toFixed(4)}</td></tr>`).join('');
+    const errs = d.error_distribution.map(x => `<tr><td>${esc(x.error_code)}</td><td>${x.count}</td></tr>`).join('');
+    const fails = d.recent_failures.map(x => `<tr><td>${fmtTime(x.created_at)}</td>
+      <td title="${esc(x.user_id)}">${esc(x.user_id.slice(0, 8))}…</td><td>${esc(x.model)}</td>
+      <td>${esc(x.mode)}</td><td>${esc(x.error_code)}</td><td>${x.latency_ms}ms</td></tr>`).join('');
+    $('tab-usage').innerHTML = `
+      <h2>近 14 天按日</h2><table><tr><th>日期</th><th>调用</th><th>成功</th><th>费用</th></tr>
+      ${daily || '<tr><td colspan="4" class="muted">暂无数据</td></tr>'}</table>
+      <h2>近 7 天按模型</h2><table><tr><th>模型</th><th>调用</th><th>成功</th><th>输入 token</th><th>输出 token</th><th>费用</th></tr>
+      ${models || '<tr><td colspan="6" class="muted">暂无数据</td></tr>'}</table>
+      <h2>近 7 天失败错误码</h2><table><tr><th>错误码</th><th>次数</th></tr>
+      ${errs || '<tr><td colspan="2" class="muted">暂无失败</td></tr>'}</table>
+      <h2>最近失败</h2><table><tr><th>时间</th><th>用户</th><th>模型</th><th>模式</th><th>错误码</th><th>耗时</th></tr>
+      ${fails || '<tr><td colspan="6" class="muted">暂无失败</td></tr>'}</table>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-usage').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+
+const configFields = [
+  ['vision_provider', '识别服务商', 'select:gemini,openai'],
+  ['vision_model', '模型名', 'text'],
+  ['daily_free_quota', '每日免费配额（次/人）', 'number'],
+  ['rate_limit_per_minute', '每分钟限流（次/人）', 'number'],
+  ['maintenance_mode', '维护模式', 'select:false,true'],
+  ['min_app_version', '最低 App 版本（空=不限）', 'text'],
+  ['announcement', '公告（空=无）', 'text'],
+  ['model_prices', '模型价格 JSON（$/1M token）', 'textarea'],
+];
+async function loadConfig() {
+  try {
+    const d = await api('/admin/api/config');
+    $('config-form').innerHTML = configFields.map(([key, label, type]) => {
+      const v = esc(d.config[key] ?? '');
+      let input;
+      if (type.startsWith('select:')) {
+        input = `<select id="cfg-${key}">` + type.slice(7).split(',').map(o =>
+          `<option ${o === d.config[key] ? 'selected' : ''}>${o}</option>`).join('') + '</select>';
+      } else if (type === 'textarea') {
+        input = `<textarea id="cfg-${key}" rows="3">${v}</textarea>`;
+      } else {
+        input = `<input id="cfg-${key}" type="${type}" value="${v}">`;
+      }
+      return `<label>${label}</label>${input}`;
+    }).join('');
+    $('config-msg').textContent = '';
+  } catch (e) { if (e.message !== '请先登录') alert(e.message); }
+}
+async function saveConfig() {
+  const body = {};
+  for (const [key] of configFields) body[key] = $('cfg-' + key).value;
+  try {
+    await api('/admin/api/config', {method: 'PUT', body: JSON.stringify(body)});
+    $('config-msg').textContent = '已保存，立即生效 ✓';
+  } catch (e) { $('config-msg').textContent = e.message; }
+}
+
+async function loadFeedback() {
+  try {
+    const d = await api('/admin/api/feedback');
+    const rows = d.feedback.map(f => `<tr><td>${fmtTime(f.created_at)}</td>
+      <td title="${esc(f.user_id)}">${esc(f.user_id.slice(0, 8))}…<br><span class="muted">${esc(f.app_version)}</span></td>
+      <td>${esc(f.content)}</td>
+      <td>${f.status === 'done' ? '<span class="badge">已处理</span>' : '<span class="badge open">待处理</span>'}</td>
+      <td>${f.status === 'done' ? '' : `<button class="btn" onclick="feedbackDone(${f.id})">标记已处理</button>`}</td></tr>`).join('');
+    $('tab-feedback').innerHTML = `<table><tr><th>时间</th><th>用户/版本</th><th>内容</th><th>状态</th><th>操作</th></tr>
+      ${rows || '<tr><td colspan="5" class="muted">暂无反馈</td></tr>'}</table>`;
+  } catch (e) { if (e.message !== '请先登录') $('tab-feedback').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+async function feedbackDone(id) {
+  try { await api(`/admin/api/feedback/${id}/done`, {method: 'POST'}); loadFeedback(); }
+  catch (e) { alert(e.message); }
+}
+
+// 启动：尝试拉概览判断是否已登录。
+api('/admin/api/overview').then(() => showApp()).catch(() => showLogin());
+</script>
+</body>
+</html>

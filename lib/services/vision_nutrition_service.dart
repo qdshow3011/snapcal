@@ -8,6 +8,8 @@ import '../core/constants/app_constants.dart';
 import '../models/app_settings.dart';
 import '../models/meal_models.dart';
 import 'nutrition_prompts.dart';
+import 'secure_store.dart';
+import 'server_vision_service.dart';
 
 /// 视觉营养估算服务的统一接口。
 abstract class VisionNutritionService {
@@ -48,8 +50,19 @@ class VisionServiceException implements Exception {
 }
 
 /// 根据当前设置创建对应的识别服务。
-VisionNutritionService buildVisionService(AppSettings settings) {
+VisionNutritionService buildVisionService(
+  AppSettings settings, {
+  SecureStore? secureStore,
+  http.Client? httpClient,
+}) {
   switch (settings.engine) {
+    case RecognitionEngine.server:
+      return ServerVisionService(
+        client: SnapCalServerClient(
+          client: httpClient,
+          secureStore: secureStore,
+        ),
+      );
     case RecognitionEngine.demo:
       return DemoVisionNutritionService();
     case RecognitionEngine.supabaseProxy:
@@ -132,10 +145,15 @@ AnalysisResult _parseAnalysisText(String text, String engineName) {
 // ---------------------------------------------------------------------------
 
 class GeminiVisionService implements VisionNutritionService {
-  GeminiVisionService({required this.apiKey, required this.model});
+  GeminiVisionService({
+    required this.apiKey,
+    required this.model,
+    http.Client? client,
+  }) : _client = client ?? http.Client();
 
   final String apiKey;
   final String model;
+  final http.Client _client;
 
   @override
   String get engineName => 'gemini';
@@ -199,8 +217,8 @@ class GeminiVisionService implements VisionNutritionService {
     final modelName =
         model.trim().isEmpty ? AppConstants.defaultGeminiModel : model.trim();
     final uri = Uri.parse(
-      '${AppConstants.geminiApiBase}/$modelName:generateContent'
-      '?key=${Uri.encodeQueryComponent(key)}',
+      '${AppConstants.geminiApiBase}/${Uri.encodeComponent(modelName)}'
+      ':generateContent',
     );
     final parts = <Map<String, dynamic>>[
       <String, dynamic>{'text': prompt},
@@ -225,10 +243,13 @@ class GeminiVisionService implements VisionNutritionService {
 
     http.Response response;
     try {
-      response = await http
+      response = await _client
           .post(
             uri,
-            headers: const <String, String>{'Content-Type': 'application/json'},
+            headers: <String, String>{
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
             body: body,
           )
           .timeout(AppConstants.requestTimeout);
@@ -496,8 +517,7 @@ class SupabaseProxyVisionService implements VisionNutritionService {
       );
     }
     final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (trimmed.isEmpty ||
-        !(trimmed.startsWith('https://') || trimmed.startsWith('http://'))) {
+    if (trimmed.isEmpty || !trimmed.startsWith('https://')) {
       throw VisionServiceException(
         'Supabase URL 无效，请填写形如 https://<project-ref>.supabase.co 的地址。',
       );
@@ -754,9 +774,9 @@ class DemoVisionNutritionService implements VisionNutritionService {
             item.name.length >= 2 ? item.name.substring(0, 2) : item.name;
         return !target.startsWith(firstTwo) || firstTwo.isEmpty;
       }).toList();
+      // 没有匹配到具体菜名时忽略「不要X」本身，继续执行后续指令（如少油/减半）。
       if (items.length == before) {
-        // 没有匹配到具体菜名时，仅忽略该指令。
-        return items;
+        // 保持原列表，往下走。
       }
     }
 

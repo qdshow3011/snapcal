@@ -37,3 +37,16 @@ android/key.properties
 # Coverage & misc
 coverage/
 .DS_Store
+
+# Generated icons / launch images (tool/generate_icons.py; text-only repo)
+ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png
+ios/Runner/Assets.xcassets/LaunchImage.imageset/*.png
+android/app/src/main/res/mipmap-*/ic_launcher.png
+android/gradle/wrapper/gradle-wrapper.jar
+android/app/*.keystore
+
+# Server runtime
+server/*.db
+server/*.db-*
+server/snapcal-server
+windows/runner/resources/app_icon.ico

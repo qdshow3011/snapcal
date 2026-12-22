@@ -43,9 +43,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             isCalories ? totals.calories : totals.protein)
         .toList();
     final double targetValue = isCalories ? target.calories : target.protein;
-    final double average = values.isEmpty
+    // 日均按有记录（非演示）天数平均，排除无记录日，避免被 0 拉低。
+    final List<List<MealEntry>> entriesByDay = days
+        .map((DateTime day) => ref.watch(entriesForDayProvider(day)))
+        .toList();
+    final List<double> recordedValues = <double>[
+      for (var i = 0; i < days.length; i++)
+        if (entriesByDay[i].any((MealEntry entry) => !entry.isDemo)) values[i],
+    ];
+    final double average = recordedValues.isEmpty
         ? 0
-        : values.reduce((double a, double b) => a + b) / values.length;
+        : recordedValues.reduce((double a, double b) => a + b) /
+            recordedValues.length;
     final List<String> labels = days
         .map(
           (DateTime day) => isSameDay(day, today) ? '今天' : weekdayLabel(day),
@@ -114,7 +123,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           isCalories ? AppColors.calories : AppColors.protein,
                       textColor: scheme.onSurface,
                       secondaryTextColor: scheme.onSurfaceVariant,
-                      gridColor: scheme.outlineVariant.withOpacity(0.45),
+                      gridColor: scheme.outlineVariant.withValues(alpha: 0.45),
                       highlightIndex: days.length - 1,
                     ),
                   ),
@@ -143,7 +152,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     Container(
                       width: 14,
                       height: 2,
-                      color: scheme.onSurfaceVariant.withOpacity(0.75),
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
                     ),
                     const SizedBox(width: 5),
                     Text(
@@ -155,7 +164,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      '日均 ${NutritionCalc.formatNumber(average)}'
+                      '有记录日均 ${NutritionCalc.formatNumber(average)}'
                       '${isCalories ? ' kcal' : ' g'}',
                       style: const TextStyle(
                         fontSize: 12,
@@ -215,7 +224,7 @@ class _DayHistoryCard extends ConsumerWidget {
       child: Theme(
         data: theme.copyWith(
           dividerColor: Colors.transparent,
-          splashColor: scheme.primary.withOpacity(0.08),
+          splashColor: scheme.primary.withValues(alpha: 0.08),
         ),
         child: ExpansionTile(
           initiallyExpanded: isToday && entries.isNotEmpty,
@@ -316,7 +325,7 @@ class _HistoryEntryRow extends ConsumerWidget {
               height: 36,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: scheme.primary.withOpacity(0.1),
+                color: scheme.primary.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: Text(
@@ -451,7 +460,7 @@ class SevenDayBarPainter extends CustomPainter {
           const Radius.circular(7),
         );
         final Paint barPaint = Paint()
-          ..color = highlight ? barColor : barColor.withOpacity(0.42);
+          ..color = highlight ? barColor : barColor.withValues(alpha: 0.42);
         canvas.drawRRect(rect, barPaint);
       }
 
@@ -502,7 +511,7 @@ class SevenDayBarPainter extends CustomPainter {
     if (target > 0) {
       final double y = topPadding + chartHeight - (target / yMax) * chartHeight;
       final Paint dashPaint = Paint()
-        ..color = secondaryTextColor.withOpacity(0.75)
+        ..color = secondaryTextColor.withValues(alpha: 0.75)
         ..strokeWidth = 1.2;
       double x = 0;
       while (x < chartWidth) {

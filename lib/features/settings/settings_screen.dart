@@ -12,6 +12,7 @@ import '../../models/app_settings.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
 import '../../services/meal_repository.dart';
+import '../../services/vision_nutrition_service.dart';
 import '../widgets/entry_widgets.dart';
 
 /// 设置页：个人目标与 TDEE、识别引擎与密钥、本地数据导出、隐私说明。
@@ -37,7 +38,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _targetFatCtrl = TextEditingController();
 
   // ---- 识别引擎表单 ----
-  RecognitionEngine _engine = RecognitionEngine.demo;
+  RecognitionEngine _engine = RecognitionEngine.server;
   final TextEditingController _geminiKeyCtrl = TextEditingController();
   final TextEditingController _openaiKeyCtrl = TextEditingController();
   final TextEditingController _supabaseUrlCtrl = TextEditingController();
@@ -220,6 +221,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final String openaiModel = _openaiModelCtrl.text.trim();
 
     switch (_engine) {
+      case RecognitionEngine.server:
       case RecognitionEngine.demo:
         break;
       case RecognitionEngine.gemini:
@@ -233,8 +235,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           return;
         }
       case RecognitionEngine.supabaseProxy:
-        if (!supabaseUrl.startsWith('http') || supabaseAnon.isEmpty) {
-          _showMessage('请填写有效的 Supabase URL 与 anon key');
+        if (!supabaseUrl.startsWith('https://') || supabaseAnon.isEmpty) {
+          _showMessage('请填写 https:// 开头的 Supabase URL 与 anon key');
           return;
         }
     }
@@ -316,6 +318,90 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         );
       },
     );
+  }
+
+  Future<void> _openFeedback() async {
+    final TextEditingController controller = TextEditingController();
+    final bool? submitted = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        bool sending = false;
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) {
+            return AlertDialog(
+              title: const Text('意见反馈'),
+              content: TextField(
+                controller: controller,
+                maxLines: 5,
+                maxLength: 1000,
+                decoration: const InputDecoration(
+                  hintText: '说说你的建议或遇到的问题…',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: sending
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(false),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(88, 44),
+                  ),
+                  onPressed: sending
+                      ? null
+                      : () async {
+                          final String content = controller.text.trim();
+                          if (content.isEmpty) return;
+                          setDialogState(() => sending = true);
+                          try {
+                            await ref
+                                .read(serverClientProvider)
+                                .submitFeedback(content);
+                            if (dialogContext.mounted) {
+                              Navigator.of(dialogContext).pop(true);
+                            }
+                          } on VisionServiceException catch (error) {
+                            setDialogState(() => sending = false);
+                            _showMessage('反馈发送失败：${error.message}');
+                          } catch (error) {
+                            setDialogState(() => sending = false);
+                            _showMessage('反馈发送失败，请检查网络后重试。');
+                          }
+                        },
+                  child: Text(sending ? '发送中…' : '发送'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    controller.dispose();
+    if (submitted == true) {
+      _showMessage('反馈已发送，谢谢！');
+    }
+  }
+
+  Future<void> _clearSecretsAndReset() async {
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: '清除密钥与重置设置？',
+      message: '将删除本机保存的全部 API Key 与服务器令牌，识别引擎与设置恢复默认；'
+          '用餐记录与个人目标保留。此操作无法恢复。',
+      confirmLabel: '清除并重置',
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await ref.read(settingsProvider.notifier).clearSecretsAndReset();
+      if (!mounted) return;
+      setState(() => _loadFromSettings(ref.read(settingsProvider)));
+      _showMessage('已清除密钥并重置设置');
+    } catch (error) {
+      _showMessage('操作失败：$error');
+    }
   }
 
   Future<void> _clearRecords() async {
@@ -422,7 +508,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<ActivityLevel>(
-                  value: _activity,
+                  initialValue: _activity,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: '日常活动水平',
@@ -492,7 +578,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
-                    color: scheme.primary.withOpacity(0.08),
+                    color: scheme.primary.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(
@@ -623,40 +709,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           SectionCard(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 16),
-            child: Column(
-              children: <Widget>[
-                for (final RecognitionEngine engine in RecognitionEngine.values)
-                  RadioListTile<RecognitionEngine>(
-                    value: engine,
-                    groupValue: _engine,
-                    onChanged: (RecognitionEngine? value) {
-                      if (value == null) return;
-                      setState(() => _engine = value);
-                    },
-                    title: Text(
-                      engine.label,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+            child: RadioGroup<RecognitionEngine>(
+              groupValue: _engine,
+              onChanged: (RecognitionEngine? value) {
+                if (value == null) return;
+                setState(() => _engine = value);
+              },
+              child: Column(
+                children: <Widget>[
+                  for (final RecognitionEngine engine
+                      in RecognitionEngine.values)
+                    RadioListTile<RecognitionEngine>(
+                      value: engine,
+                      title: Text(
+                        engine.label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      engine.description,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: scheme.onSurfaceVariant,
+                      subtitle: Text(
+                        engine.description,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      dense: true,
                     ),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-                    dense: true,
+                  const Divider(height: 20),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: _buildEngineConfig(theme, scheme),
                   ),
-                const Divider(height: 20),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: _buildEngineConfig(theme, scheme),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 22),
@@ -676,6 +765,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: const Text('导出本地数据 (JSON)'),
                   subtitle: const Text('包含记录、目标与设置，不包含任何 API Key'),
                   onTap: _exportData,
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: Icon(
+                    Icons.feedback_outlined,
+                    color: scheme.primary,
+                  ),
+                  title: const Text('意见反馈'),
+                  subtitle: const Text('通过拍卡记服务器发送给我们'),
+                  onTap: _openFeedback,
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(
+                    Icons.key_off_outlined,
+                    color: AppColors.overTarget,
+                  ),
+                  title: const Text(
+                    '清除密钥与重置设置',
+                    style: TextStyle(color: AppColors.overTarget),
+                  ),
+                  subtitle: const Text('删除全部 API Key 与服务器令牌，设置恢复默认'),
+                  onTap: _clearSecretsAndReset,
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
@@ -744,7 +856,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           const SizedBox(height: 18),
           Center(
             child: Text(
-              '${AppConstants.appFullName} · v${AppConstants.appVersion}',
+              '${AppConstants.appFullName} · v${AppConstants.appVersion} (${AppConstants.appBuildNumber})',
               style: TextStyle(
                 fontSize: 12,
                 color: scheme.onSurfaceVariant,
@@ -758,14 +870,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _buildEngineConfig(ThemeData theme, ColorScheme scheme) {
     switch (_engine) {
+      case RecognitionEngine.server:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '默认引擎，无需任何配置：照片发送到 snapcal.workbao.net 识别，'
+              '服务器不保存照片与菜品。每日有免费次数，用完后可明天再用或切换其它引擎。',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.55,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _saveEngineButton(),
+          ],
+        );
       case RecognitionEngine.demo:
-        return Text(
-          '演示模式无需配置：会使用内置的示例菜品走通整个识别与记录流程，并在结果页标注「演示数据」。',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.55,
-            color: scheme.onSurfaceVariant,
-          ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              '演示模式无需配置：会使用内置的示例菜品走通整个识别与记录流程，并在结果页标注「演示数据」，演示记录不计入每日总量。',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.55,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _saveEngineButton(),
+          ],
         );
       case RecognitionEngine.gemini:
         return Column(

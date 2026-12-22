@@ -6,7 +6,14 @@ class AppConstants {
   static const String appNameEn = 'SnapCal';
   static const String appFullName = '拍卡记 SnapCal';
   static const String appTagline = '拍一张，几秒记一餐';
-  static const String appVersion = '0.1.0';
+  static const String appVersion = '1.0.0';
+
+  /// 构建号由 CI 通过 --dart-define=APP_BUILD=n 注入。
+  static const String appBuildNumber =
+      String.fromEnvironment('APP_BUILD', defaultValue: '1');
+
+  /// 自建服务器地址（默认识别引擎、意见反馈）。
+  static const String serverBaseUrl = 'https://snapcal.workbao.net';
 
   /// 上传给视觉模型前，图片最长边压缩到的像素上限。
   static const double maxImageDimension = 1024;
@@ -40,12 +47,13 @@ class AppConstants {
 
   static const String shortDisclaimer = 'AI 估算仅供参考';
 
-  static const String privacySummary =
-      '拍卡记默认把记录、目标与设置保存在你的设备本地（SharedPreferences），不会主动上传。'
+  static const String privacySummary = '拍卡记默认把记录、目标与设置保存在你的设备本地，不会主动上传。'
       '只有在你点击「开始识别」时，压缩后的餐食照片与补充文字才会发送给你选择的识别引擎：\n'
+      '• 拍卡记服务器（默认）：发送到 snapcal.workbao.net，由服务器转发给 AI 模型估算；'
+      '服务器不保存你的照片与菜品，只记录调用次数等用量信息；\n'
       '• 演示模式：不发送任何图片，使用内置示例数据；\n'
-      '• Gemini / OpenAI 直连：直接发送给对应模型服务商，API Key 只保存在本机；\n'
-      '• Supabase 代理：发送到你部署的 Edge Function，由服务端转发给模型，Key 不会出现在客户端。\n'
+      '• Gemini / OpenAI 直连：直接发送给对应模型服务商，API Key 只保存在本机安全存储；\n'
+      '• Supabase 代理：发送到你部署的 Edge Function，由服务端转发给模型。\n'
       '导出的本地数据 JSON 不包含任何 API Key。';
 
   // ---- 本地存储 Key ----

@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../models/app_settings.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
 import '../../services/image_preprocess_service.dart';
@@ -24,6 +26,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   final Set<String> _selectedNotes = <String>{};
 
   ProcessedImage? _image;
+  DateTime? _capturedAt;
   MealType _mealType = MealType.forTime(DateTime.now());
   bool _picking = false;
   bool _analyzing = false;
@@ -68,7 +71,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
           : await _imageService.pickFromGallery();
       if (!mounted) return;
       if (image != null) {
-        setState(() => _image = image);
+        setState(() {
+          _image = image;
+          _capturedAt = DateTime.now();
+        });
       }
     } on ImagePreprocessException catch (error) {
       _showMessage(error.message);
@@ -104,10 +110,83 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
     _statusTimer = null;
   }
 
+  /// 非演示引擎首次识别前征求 AI 数据发送同意（记住选择）。
+  Future<bool> _ensureAiConsent() async {
+    final AppSettings settings = ref.read(settingsProvider);
+    if (settings.engine == RecognitionEngine.demo || settings.aiConsentGiven) {
+      return true;
+    }
+    final bool? agreed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('发送照片给 AI 识别？'),
+          content: Text(
+            '识别需要把压缩后的餐食照片与补充文字发送给'
+            '「${settings.engine.label}」进行 AI 估算。\n\n'
+            '${settings.engine.dataDestination}。\n\n'
+            '不同意也可以改用演示模式或手动记餐。',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('不同意'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(88, 44)),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('同意并识别'),
+            ),
+          ],
+        );
+      },
+    );
+    if (agreed != true) return false;
+    try {
+      await ref.read(settingsProvider.notifier).setAiConsentGiven();
+    } catch (_) {
+      // 同意状态保存失败不阻断本次识别，下次会再询问。
+    }
+    return true;
+  }
+
+  Future<void> _openManualEntry() async {
+    if (_analyzing) return;
+    FocusScope.of(context).unfocus();
+    final bool? saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext context) => MealResultScreen(
+          initialResult: const AnalysisResult(
+            items: <FoodItem>[],
+            confidence: 1,
+            healthTip: '',
+            engine: 'manual',
+          ),
+          imageBytes: Uint8List(0),
+          imageMimeType: 'image/jpeg',
+          mealType: _mealType,
+          note: _combinedNote,
+          engineName: 'manual',
+          capturedAt: DateTime.now(),
+          manual: true,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (saved == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已保存到今日记录')),
+      );
+      Navigator.of(context).pop(true);
+    }
+  }
+
   Future<void> _startAnalysis() async {
     final ProcessedImage? image = _image;
     if (image == null || _analyzing) return;
     FocusScope.of(context).unfocus();
+    if (!await _ensureAiConsent()) return;
+    if (!mounted) return;
     final String note = _combinedNote;
     final MealType mealType = _mealType;
 
@@ -137,6 +216,7 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             mealType: mealType,
             note: note,
             engineName: service.engineName,
+            capturedAt: _capturedAt ?? DateTime.now(),
           ),
         ),
       );
@@ -199,22 +279,25 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
   @override
   Widget build(BuildContext context) {
     final bool analyzing = _analyzing && _image != null;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(analyzing ? '正在识别' : '记一餐'),
+    return PopScope(
+      canPop: !_analyzing,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(analyzing ? '正在识别' : '记一餐'),
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: analyzing
+              ? _AnalyzingView(
+                  image: _image!,
+                  statusText: _statusText,
+                  step: _statusStep,
+                  totalSteps: _statusSteps.length,
+                )
+              : _buildForm(context),
+        ),
+        bottomNavigationBar: analyzing ? null : _buildBottomBar(context),
       ),
-      body: SafeArea(
-        bottom: false,
-        child: analyzing
-            ? _AnalyzingView(
-                image: _image!,
-                statusText: _statusText,
-                step: _statusStep,
-                totalSteps: _statusSteps.length,
-              )
-            : _buildForm(context),
-      ),
-      bottomNavigationBar: analyzing ? null : _buildBottomBar(context),
     );
   }
 
@@ -229,6 +312,11 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             onPressed: enabled ? _startAnalysis : null,
             icon: const Icon(Icons.auto_awesome_rounded),
             label: const Text('开始识别'),
+          ),
+          TextButton.icon(
+            onPressed: _picking ? null : _openManualEntry,
+            icon: const Icon(Icons.edit_note_rounded, size: 19),
+            label: const Text('手动记一餐'),
           ),
           if (_image == null)
             Padding(
@@ -265,7 +353,10 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
             picking: _picking,
             onCamera: () => _pickImage(fromCamera: true),
             onGallery: () => _pickImage(fromCamera: false),
-            onClear: () => setState(() => _image = null),
+            onClear: () => setState(() {
+              _image = null;
+              _capturedAt = null;
+            }),
           ),
         const SizedBox(height: 22),
         Text(
@@ -344,6 +435,19 @@ class _CaptureScreenState extends ConsumerState<CaptureScreen> {
         ),
         const SizedBox(height: 18),
         Text(
+          ref
+              .watch(
+                settingsProvider.select((settings) => settings.engine),
+              )
+              .dataDestination,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.5,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
           AppConstants.disclaimer,
           style: TextStyle(
             fontSize: 11.5,
@@ -379,12 +483,12 @@ class _PickArea extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: <Color>[
-            scheme.primary.withOpacity(0.14),
-            scheme.primary.withOpacity(0.03),
+            scheme.primary.withValues(alpha: 0.14),
+            scheme.primary.withValues(alpha: 0.03),
           ],
         ),
         border: Border.all(
-          color: scheme.primary.withOpacity(0.22),
+          color: scheme.primary.withValues(alpha: 0.22),
         ),
       ),
       child: Column(
@@ -393,7 +497,7 @@ class _PickArea extends StatelessWidget {
             width: 76,
             height: 76,
             decoration: BoxDecoration(
-              color: scheme.primary.withOpacity(0.15),
+              color: scheme.primary.withValues(alpha: 0.15),
               shape: BoxShape.circle,
             ),
             child: Icon(
@@ -558,7 +662,7 @@ class _ImageChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.55),
+        color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -640,7 +744,7 @@ class _AnalyzingViewState extends State<_AnalyzingView>
                 gaplessPlayback: true,
               ),
               Positioned.fill(
-                child: ColoredBox(color: Colors.black.withOpacity(0.42)),
+                child: ColoredBox(color: Colors.black.withValues(alpha: 0.42)),
               ),
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -675,7 +779,7 @@ class _AnalyzingViewState extends State<_AnalyzingView>
                             shape: BoxShape.circle,
                             color: i <= widget.step
                                 ? Colors.white
-                                : Colors.white.withOpacity(0.35),
+                                : Colors.white.withValues(alpha: 0.35),
                           ),
                         ),
                     ],
@@ -739,7 +843,7 @@ class _SkeletonBox extends StatelessWidget {
     return Container(
       height: height,
       decoration: BoxDecoration(
-        color: scheme.outlineVariant.withOpacity(0.28),
+        color: scheme.outlineVariant.withValues(alpha: 0.28),
         borderRadius: BorderRadius.circular(radius),
       ),
     );

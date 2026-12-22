@@ -67,7 +67,7 @@ class DemoBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.demoBadge.withOpacity(0.16),
+        color: AppColors.demoBadge.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(8),
       ),
       child: const Text(
@@ -110,7 +110,7 @@ class MealEntryCard extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: scheme.outlineVariant.withOpacity(0.45),
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
               ),
             ),
             child: Row(
@@ -223,7 +223,7 @@ class _EmojiBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
-      color: scheme.primary.withOpacity(0.12),
+      color: scheme.primary.withValues(alpha: 0.12),
       alignment: Alignment.center,
       child: Text(
         mealType.emoji,
@@ -350,7 +350,7 @@ class _EntryDetailSheet extends ConsumerWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: scheme.primary.withOpacity(0.08),
+                  color: scheme.primary.withValues(alpha: 0.08),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
@@ -447,7 +447,7 @@ class _EntryDetailSheet extends ConsumerWidget {
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.success.withOpacity(0.1),
+                  color: AppColors.success.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
@@ -495,7 +495,7 @@ class _EntryDetailSheet extends ConsumerWidget {
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppColors.overTarget,
                 side: BorderSide(
-                  color: AppColors.overTarget.withOpacity(0.5),
+                  color: AppColors.overTarget.withValues(alpha: 0.5),
                 ),
               ),
             ),
@@ -525,7 +525,7 @@ class _StatTile extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(

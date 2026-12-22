@@ -23,6 +23,8 @@ class MealResultScreen extends ConsumerStatefulWidget {
     required this.mealType,
     required this.note,
     required this.engineName,
+    this.capturedAt,
+    this.manual = false,
   });
 
   final AnalysisResult initialResult;
@@ -31,6 +33,12 @@ class MealResultScreen extends ConsumerStatefulWidget {
   final MealType mealType;
   final String note;
   final String engineName;
+
+  /// 拍照时间（记录时间以此为准，而非保存时间）；手动记餐为进入时间。
+  final DateTime? capturedAt;
+
+  /// 手动记餐：无图、空菜品起步，可增删改后保存。
+  final bool manual;
 
   @override
   ConsumerState<MealResultScreen> createState() => _MealResultScreenState();
@@ -75,6 +83,10 @@ class _MealResultScreenState extends ConsumerState<MealResultScreen> {
         return 'OpenAI';
       case 'supabase-proxy':
         return 'Supabase 代理';
+      case 'server':
+        return '拍卡记服务器';
+      case 'manual':
+        return '手动记录';
       case 'demo':
         return '演示模式';
       default:
@@ -206,11 +218,14 @@ class _MealResultScreenState extends ConsumerState<MealResultScreen> {
       result: result,
       mealType: widget.mealType,
       note: widget.note,
-      createdAt: DateTime.now(),
+      createdAt: widget.capturedAt ?? DateTime.now(),
     );
 
     String? imagePath;
     try {
+      if (widget.imageBytes.isEmpty) {
+        throw StateError('无图片，跳过图片保存');
+      }
       final Directory documents = await getApplicationDocumentsDirectory();
       final Directory imageDir = Directory('${documents.path}/meal_images');
       if (!await imageDir.exists()) {
@@ -246,366 +261,375 @@ class _MealResultScreenState extends ConsumerState<MealResultScreen> {
     final ColorScheme scheme = theme.colorScheme;
     final MacroTotals totals = _totals;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text('估算结果'),
-            if (_isDemoActive) ...<Widget>[
-              const SizedBox(width: 8),
-              const DemoBadge(),
+    return PopScope(
+      canPop: !_saving && !_refining,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(widget.manual ? '手动记一餐' : '估算结果'),
+              if (_isDemoActive) ...<Widget>[
+                const SizedBox(width: 8),
+                const DemoBadge(),
+              ],
             ],
+          ),
+          actions: <Widget>[
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: Center(
+                child: Text(
+                  _engineLabel,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.only(right: 14),
-            child: Center(
-              child: Text(
-                _engineLabel,
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          children: <Widget>[
+            if (widget.imageBytes.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(20),
+                child: Stack(
+                  children: <Widget>[
+                    Image.memory(
+                      widget.imageBytes,
+                      height: 150,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                    ),
+                    Positioned(
+                      left: 10,
+                      bottom: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${widget.mealType.emoji} ${widget.mealType.label}',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_isDemoActive)
+                      const Positioned(
+                        right: 10,
+                        top: 10,
+                        child: DemoBadge(),
+                      ),
+                  ],
+                ),
+              ),
+            if (widget.imageBytes.isNotEmpty) const SizedBox(height: 14),
+            SectionCard(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
+              child: Column(
+                children: <Widget>[
+                  Text(
+                    '这一餐估算',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: <Widget>[
+                      Text(
+                        NutritionCalc.formatNumber(totals.calories),
+                        style: theme.textTheme.headlineLarge?.copyWith(
+                          fontSize: 48,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.calories,
+                          height: 1.05,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '千卡',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _MacroColumn(
+                          label: '蛋白质',
+                          value: totals.protein,
+                          color: AppColors.protein,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 34,
+                        color: scheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                      Expanded(
+                        child: _MacroColumn(
+                          label: '碳水',
+                          value: totals.carbs,
+                          color: AppColors.carbs,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 34,
+                        color: scheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                      Expanded(
+                        child: _MacroColumn(
+                          label: '脂肪',
+                          value: totals.fat,
+                          color: AppColors.fat,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (!widget.manual) ...<Widget>[
+              const SizedBox(height: 12),
+              _ConfidenceBanner(
+                confidence: _confidence,
+                isDemo: _isDemoActive,
+              ),
+            ],
+            if (_healthTip.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Icon(
+                      Icons.lightbulb_outline_rounded,
+                      size: 19,
+                      color: AppColors.success,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _healthTip,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          height: 1.45,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (widget.note.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 10),
+              Text(
+                '我的补充：${widget.note}',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            if (_modelNote.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                _modelNote,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SectionCard(
+              title: '份量倍率',
+              trailing: Text(
+                '当前 ${_scale == _scale.roundToDouble() ? '${_scale.toInt()}x' : '${_scale}x'}',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: scheme.onSurfaceVariant,
                 ),
               ),
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        children: <Widget>[
-          if (widget.imageBytes.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Stack(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Image.memory(
-                    widget.imageBytes,
-                    height: 150,
+                  SizedBox(
                     width: double.infinity,
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                  ),
-                  Positioned(
-                    left: 10,
-                    bottom: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.55),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        '${widget.mealType.emoji} ${widget.mealType.label}',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
+                    child: SegmentedButton<double>(
+                      showSelectedIcon: false,
+                      segments: AppConstants.portionScales
+                          .map(
+                            (double factor) => ButtonSegment<double>(
+                              value: factor,
+                              label: Text(
+                                factor == factor.roundToDouble()
+                                    ? '${factor.toInt()}x'
+                                    : '${factor}x',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      selected: <double>{_scale},
+                      onSelectionChanged: (Set<double> selection) {
+                        _setScale(selection.first);
+                      },
                     ),
                   ),
-                  if (_isDemoActive)
-                    const Positioned(
-                      right: 10,
-                      top: 10,
-                      child: DemoBadge(),
+                  const SizedBox(height: 8),
+                  Text(
+                    '切换倍率会同步缩放全部菜品；也可以单独增删或修改菜品。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
                     ),
+                  ),
                 ],
               ),
             ),
-          if (widget.imageBytes.isNotEmpty) const SizedBox(height: 14),
-          SectionCard(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 18),
-            child: Column(
+            const SizedBox(height: 18),
+            Row(
               children: <Widget>[
-                Text(
-                  '这一餐估算',
+                Expanded(
+                  child: Text(
+                    '菜品明细（${_items.length}）',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _refining ? null : _addItem,
+                  icon: const Icon(Icons.add_rounded, size: 19),
+                  label: const Text('添加菜品'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (_items.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: scheme.outlineVariant.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Text(
+                  widget.manual
+                      ? '还没有菜品，点击「添加菜品」逐项录入后保存。'
+                      : '菜品已清空，可以点击「添加菜品」手动录入，或在下方让 AI 重新估算。',
                   style: TextStyle(
                     fontSize: 13,
                     color: scheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+              ),
+            for (var i = 0; i < _items.length; i++)
+              _FoodItemTile(
+                item: _items[i],
+                onEdit: () => _editItem(i),
+                onDelete: () => _removeItem(i),
+              ),
+            if (!widget.manual) ...<Widget>[
+              const SizedBox(height: 16),
+              SectionCard(
+                title: '一句话重新估算',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(
-                      NutritionCalc.formatNumber(totals.calories),
-                      style: theme.textTheme.headlineLarge?.copyWith(
-                        fontSize: 48,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.calories,
-                        height: 1.05,
+                    TextField(
+                      controller: _refineController,
+                      enabled: !_refining,
+                      maxLength: 60,
+                      maxLines: 1,
+                      textInputAction: TextInputAction.done,
+                      decoration: const InputDecoration(
+                        hintText: '例如：米饭只吃了一半、不要油、加一份青菜…',
+                        prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
+                        counterText: '',
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '千卡',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: _refining ? null : _refine,
+                      icon: _refining
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded),
+                      label: Text(_refining ? '重新估算中…' : '让 AI 重新估算'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: _MacroColumn(
-                        label: '蛋白质',
-                        value: totals.protein,
-                        color: AppColors.protein,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 34,
-                      color: scheme.outlineVariant.withOpacity(0.5),
-                    ),
-                    Expanded(
-                      child: _MacroColumn(
-                        label: '碳水',
-                        value: totals.carbs,
-                        color: AppColors.carbs,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 34,
-                      color: scheme.outlineVariant.withOpacity(0.5),
-                    ),
-                    Expanded(
-                      child: _MacroColumn(
-                        label: '脂肪',
-                        value: totals.fat,
-                        color: AppColors.fat,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          _ConfidenceBanner(
-            confidence: _confidence,
-            isDemo: _isDemoActive,
-          ),
-          if (_healthTip.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(13),
-              decoration: BoxDecoration(
-                color: AppColors.success.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Icon(
-                    Icons.lightbulb_outline_rounded,
-                    size: 19,
-                    color: AppColors.success,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _healthTip,
-                      style: const TextStyle(
-                        fontSize: 13.5,
-                        height: 1.45,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (widget.note.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 10),
-            Text(
-              '我的补充：${widget.note}',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          if (_modelNote.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 6),
-            Text(
-              _modelNote,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.45,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-          const SizedBox(height: 14),
-          SectionCard(
-            title: '份量倍率',
-            trailing: Text(
-              '当前 ${_scale == _scale.roundToDouble() ? '${_scale.toInt()}x' : '${_scale}x'}',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<double>(
-                    showSelectedIcon: false,
-                    segments: AppConstants.portionScales
-                        .map(
-                          (double factor) => ButtonSegment<double>(
-                            value: factor,
-                            label: Text(
-                              factor == factor.roundToDouble()
-                                  ? '${factor.toInt()}x'
-                                  : '${factor}x',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    selected: <double>{_scale},
-                    onSelectionChanged: (Set<double> selection) {
-                      _setScale(selection.first);
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '切换倍率会同步缩放全部菜品；也可以单独增删或修改菜品。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  '菜品明细（${_items.length}）',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _refining ? null : _addItem,
-                icon: const Icon(Icons.add_rounded, size: 19),
-                label: const Text('添加菜品'),
               ),
             ],
-          ),
-          const SizedBox(height: 4),
-          if (_items.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: scheme.outlineVariant.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Text(
-                '菜品已清空，可以点击「添加菜品」手动录入，或在下方让 AI 重新估算。',
-                style: TextStyle(
-                  fontSize: 13,
-                  color: scheme.onSurfaceVariant,
-                ),
+            const SizedBox(height: 16),
+            Text(
+              AppConstants.disclaimer,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
               ),
             ),
-          for (var i = 0; i < _items.length; i++)
-            _FoodItemTile(
-              item: _items[i],
-              onEdit: () => _editItem(i),
-              onDelete: () => _removeItem(i),
+          ],
+        ),
+        bottomNavigationBar: SafeArea(
+          minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton.icon(
+            onPressed: (_items.isEmpty || _saving) ? null : _save,
+            icon: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check_circle_rounded),
+            label: Text(
+              _saving
+                  ? '保存中…'
+                  : '保存到今日 · ${NutritionCalc.formatNumber(totals.calories)} 千卡',
             ),
-          const SizedBox(height: 16),
-          SectionCard(
-            title: '一句话重新估算',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                TextField(
-                  controller: _refineController,
-                  enabled: !_refining,
-                  maxLength: 60,
-                  maxLines: 1,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    hintText: '例如：米饭只吃了一半、不要油、加一份青菜…',
-                    prefixIcon: Icon(Icons.chat_bubble_outline_rounded),
-                    counterText: '',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                  onPressed: _refining ? null : _refine,
-                  icon: _refining
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh_rounded),
-                  label: Text(_refining ? '重新估算中…' : '让 AI 重新估算'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            AppConstants.disclaimer,
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.5,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        child: FilledButton.icon(
-          onPressed: (_items.isEmpty || _saving) ? null : _save,
-          icon: _saving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.check_circle_rounded),
-          label: Text(
-            _saving
-                ? '保存中…'
-                : '保存到今日 · ${NutritionCalc.formatNumber(totals.calories)} 千卡',
           ),
         ),
       ),
@@ -688,8 +712,8 @@ class _ConfidenceBanner extends StatelessWidget {
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: isDemo
-            ? AppColors.demoBadge.withOpacity(0.12)
-            : scheme.primary.withOpacity(0.07),
+            ? AppColors.demoBadge.withValues(alpha: 0.12)
+            : scheme.primary.withValues(alpha: 0.07),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
@@ -724,7 +748,7 @@ class _ConfidenceBanner extends StatelessWidget {
             child: LinearProgressIndicator(
               value: (confidence.clamp(0.0, 1.0)).toDouble(),
               minHeight: 6,
-              backgroundColor: color.withOpacity(0.15),
+              backgroundColor: color.withValues(alpha: 0.15),
               valueColor: AlwaysStoppedAnimation<Color>(color),
             ),
           ),
@@ -765,7 +789,8 @@ class _FoodItemTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: Theme.of(context).cardTheme.color,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: scheme.outlineVariant.withOpacity(0.45)),
+        border:
+            Border.all(color: scheme.outlineVariant.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: <Widget>[
@@ -794,7 +819,7 @@ class _FoodItemTile extends StatelessWidget {
                           vertical: 1,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.warning.withOpacity(0.15),
+                          color: AppColors.warning.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
@@ -950,11 +975,11 @@ class _FoodItemEditorDialogState extends State<_FoodItemEditorDialog> {
     final FoodItem item = widget.initial.copyWith(
       id: widget.initial.id.isEmpty ? generateLocalId('i') : widget.initial.id,
       name: name,
-      portionGrams: roundTo(_parse(_grams), 1),
-      calories: roundTo(_parse(_calories), 0),
-      protein: roundTo(_parse(_protein), 1),
-      carbs: roundTo(_parse(_carbs), 1),
-      fat: roundTo(_parse(_fat), 1),
+      portionGrams: roundTo(_parse(_grams).clamp(0, 5000), 1),
+      calories: roundTo(_parse(_calories).clamp(0, 10000), 0),
+      protein: roundTo(_parse(_protein).clamp(0, 1000), 1),
+      carbs: roundTo(_parse(_carbs).clamp(0, 1000), 1),
+      fat: roundTo(_parse(_fat).clamp(0, 1000), 1),
     );
     Navigator.of(context).pop(item);
   }

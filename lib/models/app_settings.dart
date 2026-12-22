@@ -3,6 +3,7 @@ import 'meal_models.dart';
 
 /// 识别引擎类型。
 enum RecognitionEngine {
+  server('拍卡记服务器', '默认引擎：照片发送到 snapcal.workbao.net 识别，免配置，有每日免费次数'),
   demo('演示模式', '内置模拟数据，无需 API Key，可直接体验完整流程'),
   supabaseProxy('Supabase 代理', '通过 Edge Function 转发模型请求，Key 保存在服务端（上线推荐）'),
   gemini('Gemini 直连', '客户端直接调用 Gemini Flash，API Key 仅保存在本机'),
@@ -13,8 +14,24 @@ enum RecognitionEngine {
   final String label;
   final String description;
 
+  /// 拍照页一行小字：当前引擎与照片去向。
+  String get dataDestination {
+    switch (this) {
+      case RecognitionEngine.server:
+        return '当前引擎：拍卡记服务器 · 照片将发送到 snapcal.workbao.net 识别，服务器不保存照片';
+      case RecognitionEngine.demo:
+        return '当前引擎：演示模式 · 不发送照片，使用内置示例数据';
+      case RecognitionEngine.gemini:
+        return '当前引擎：Gemini 直连 · 照片将直接发送给 Google Gemini';
+      case RecognitionEngine.openai:
+        return '当前引擎：OpenAI 直连 · 照片将直接发送给 OpenAI';
+      case RecognitionEngine.supabaseProxy:
+        return '当前引擎：Supabase 代理 · 照片将发送到你配置的 Supabase 服务';
+    }
+  }
+
   static RecognitionEngine fromStorage(Object? value) {
-    if (value == null) return RecognitionEngine.demo;
+    if (value == null) return RecognitionEngine.server;
     final raw = value.toString().trim();
     final lower = raw.toLowerCase();
     for (final engine in RecognitionEngine.values) {
@@ -27,14 +44,17 @@ enum RecognitionEngine {
     if (lower == 'supabase' || lower == 'supabaseproxy') {
       return RecognitionEngine.supabaseProxy;
     }
-    return RecognitionEngine.demo;
+    if (lower == 'server' || raw == '拍卡记服务器') {
+      return RecognitionEngine.server;
+    }
+    return RecognitionEngine.server;
   }
 }
 
 /// 应用设置（识别引擎、密钥、个人目标、身体信息）。
 class AppSettings {
   const AppSettings({
-    this.engine = RecognitionEngine.demo,
+    this.engine = RecognitionEngine.server,
     this.geminiApiKey = '',
     this.openaiApiKey = '',
     this.supabaseUrl = '',
@@ -44,6 +64,7 @@ class AppSettings {
     this.profile = const UserProfile(),
     this.dailyTarget = DailyTarget.defaults,
     this.targetIsManual = false,
+    this.aiConsentGiven = false,
   });
 
   final RecognitionEngine engine;
@@ -57,6 +78,9 @@ class AppSettings {
   final DailyTarget dailyTarget;
   final bool targetIsManual;
 
+  /// 是否已同意把照片发送给 AI 识别（非演示引擎首次识别前确认）。
+  final bool aiConsentGiven;
+
   AppSettings copyWith({
     RecognitionEngine? engine,
     String? geminiApiKey,
@@ -68,6 +92,7 @@ class AppSettings {
     UserProfile? profile,
     DailyTarget? dailyTarget,
     bool? targetIsManual,
+    bool? aiConsentGiven,
   }) {
     return AppSettings(
       engine: engine ?? this.engine,
@@ -80,23 +105,22 @@ class AppSettings {
       profile: profile ?? this.profile,
       dailyTarget: dailyTarget ?? this.dailyTarget,
       targetIsManual: targetIsManual ?? this.targetIsManual,
+      aiConsentGiven: aiConsentGiven ?? this.aiConsentGiven,
     );
   }
 
-  /// [includeSecrets] 为 false 时用于导出数据：密钥字段会被清空。
-  Map<String, dynamic> toJson({bool includeSecrets = true}) {
+  /// 设置 JSON 永不包含密钥（密钥只存安全存储）；[includeSecrets] 仅为兼容旧调用保留。
+  Map<String, dynamic> toJson({bool includeSecrets = false}) {
     return <String, dynamic>{
       'engine': engine.name,
-      'gemini_api_key': includeSecrets ? geminiApiKey : '',
-      'openai_api_key': includeSecrets ? openaiApiKey : '',
       'supabase_url': supabaseUrl,
-      'supabase_anon_key': includeSecrets ? supabaseAnonKey : '',
       'gemini_model': geminiModel,
       'openai_model': openAiModel,
       'profile': profile.toJson(),
       'daily_target': dailyTarget.toJson(),
       'target_is_manual': targetIsManual,
-      'secrets_included': includeSecrets,
+      'ai_consent_given': aiConsentGiven,
+      'secrets_included': false,
     };
   }
 
@@ -123,6 +147,7 @@ class AppSettings {
           : const UserProfile(),
       dailyTarget: target,
       targetIsManual: jsonToBool(json['target_is_manual']),
+      aiConsentGiven: jsonToBool(json['ai_consent_given']),
     );
   }
 }

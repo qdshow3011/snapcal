@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -61,6 +61,10 @@ class ImagePreprocessService {
   final ImagePicker _picker;
 
   Future<ProcessedImage?> pickFromCamera() {
+    // Windows 没有相机选图实现，回退为文件选择。
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      return _pickAndProcess(ImageSource.gallery);
+    }
     return _pickAndProcess(ImageSource.camera);
   }
 
@@ -82,6 +86,9 @@ class ImagePreprocessService {
   }
 
   /// 压缩内存中的图片字节，返回可直接上传给模型的 JPEG 数据。
+  ///
+  /// 绝不回退原图：原图可能带 GPS 等 EXIF，且 HEIC 等格式模型不认。
+  /// 首次压缩失败或结果过大时二次压缩（质量 50、最长边 768），仍失败抛错。
   Future<ProcessedImage> compressBytes(
     Uint8List original, {
     String? sourcePath,
@@ -93,9 +100,6 @@ class ImagePreprocessService {
 
     int width = 0;
     int height = 0;
-    int targetWidth = 0;
-    int targetHeight = 0;
-
     try {
       final ui.Codec codec = await ui.instantiateImageCodec(original);
       final ui.FrameInfo frame = await codec.getNextFrame();
@@ -104,84 +108,83 @@ class ImagePreprocessService {
       height = image.height;
       image.dispose();
       codec.dispose();
+    } catch (_) {
+      // 解码失败也尝试压缩插件处理，尺寸未知时按上限约束。
+    }
 
-      final longest = math.max(width, height);
-      final scale = longest > AppConstants.maxImageDimension
-          ? AppConstants.maxImageDimension / longest
-          : 1.0;
-      targetWidth = math.max(1, (width * scale).round());
-      targetHeight = math.max(1, (height * scale).round());
-
-      final Uint8List compressed = await FlutterImageCompress.compressWithList(
-        original,
-        minWidth: targetWidth,
-        minHeight: targetHeight,
-        quality: AppConstants.jpegQuality,
-        format: CompressFormat.jpeg,
-        keepExif: false,
-      );
-
-      if (compressed.isNotEmpty &&
-          compressed.length <= AppConstants.maxImageBytes) {
-        // 若原图本身更小（例如已经是低质量小图），保留体积更小的那个。
-        final useOriginal = compressed.length > originalBytes;
-        if (useOriginal) {
+    // (最长边, 质量)：首压 1024/70，失败或过大时二压 768/50。
+    const attempts = <(double, int)>[
+      (AppConstants.maxImageDimension, AppConstants.jpegQuality),
+      (768, 50),
+    ];
+    for (final (maxDimension, quality) in attempts) {
+      try {
+        final longest = math.max(width, height);
+        final scale = longest > maxDimension ? maxDimension / longest : 1.0;
+        final targetWidth = width > 0
+            ? math.max(1, (width * scale).round())
+            : maxDimension.toInt();
+        final targetHeight = height > 0
+            ? math.max(1, (height * scale).round())
+            : maxDimension.toInt();
+        final Uint8List compressed =
+            await FlutterImageCompress.compressWithList(
+          original,
+          minWidth: targetWidth,
+          minHeight: targetHeight,
+          quality: quality,
+          format: CompressFormat.jpeg,
+          keepExif: false,
+        );
+        if (compressed.isNotEmpty &&
+            compressed.length <= AppConstants.maxImageBytes) {
           return ProcessedImage(
-            bytes: original,
-            mimeType: _guessMimeType(original),
-            width: width,
-            height: height,
+            bytes: compressed,
+            mimeType: 'image/jpeg',
+            width: targetWidth,
+            height: targetHeight,
             originalBytes: originalBytes,
             sourcePath: sourcePath,
           );
         }
-        return ProcessedImage(
-          bytes: compressed,
-          mimeType: 'image/jpeg',
-          width: targetWidth,
-          height: targetHeight,
-          originalBytes: originalBytes,
-          sourcePath: sourcePath,
-        );
+      } catch (_) {
+        // 继续下一次更激进的压缩尝试。
       }
-    } catch (_) {
-      // 解码或压缩失败时走下方回退逻辑。
     }
-
-    if (originalBytes <= AppConstants.maxImageBytes) {
-      return ProcessedImage(
-        bytes: original,
-        mimeType: _guessMimeType(original),
-        width: width,
-        height: height,
-        originalBytes: originalBytes,
-        sourcePath: sourcePath,
-      );
+    // 桌面端（Windows/Linux）无 flutter_image_compress 实现：
+    // 用 dart:ui 解码缩放后重新编码 PNG，同样剥离 EXIF，绝不回退原图。
+    for (final maxDimension in <double>[AppConstants.maxImageDimension, 768]) {
+      try {
+        final longest = math.max(width, height);
+        if (longest <= 0) break;
+        final scale = longest > maxDimension ? maxDimension / longest : 1.0;
+        final targetWidth = math.max(1, (width * scale).round());
+        final targetHeight = math.max(1, (height * scale).round());
+        final ui.Codec codec = await ui.instantiateImageCodec(
+          original,
+          targetWidth: targetWidth,
+          targetHeight: targetHeight,
+        );
+        final ui.FrameInfo frame = await codec.getNextFrame();
+        final ByteData? data = await frame.image.toByteData(
+          format: ui.ImageByteFormat.png,
+        );
+        frame.image.dispose();
+        codec.dispose();
+        if (data != null && data.lengthInBytes <= AppConstants.maxImageBytes) {
+          return ProcessedImage(
+            bytes: data.buffer.asUint8List(),
+            mimeType: 'image/png',
+            width: targetWidth,
+            height: targetHeight,
+            originalBytes: originalBytes,
+            sourcePath: sourcePath,
+          );
+        }
+      } catch (_) {
+        // 继续更小尺寸尝试。
+      }
     }
     throw const ImagePreprocessException('图片压缩失败，请换一张照片重试。');
-  }
-
-  String _guessMimeType(Uint8List bytes) {
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xFF &&
-        bytes[1] == 0xD8 &&
-        bytes[2] == 0xFF) {
-      return 'image/jpeg';
-    }
-    if (bytes.length >= 8 &&
-        bytes[0] == 0x89 &&
-        bytes[1] == 0x50 &&
-        bytes[2] == 0x4E &&
-        bytes[3] == 0x47) {
-      return 'image/png';
-    }
-    if (bytes.length >= 12 &&
-        bytes[4] == 0x66 &&
-        bytes[5] == 0x74 &&
-        bytes[6] == 0x79 &&
-        bytes[7] == 0x70) {
-      return 'image/heic';
-    }
-    return 'image/jpeg';
   }
 }

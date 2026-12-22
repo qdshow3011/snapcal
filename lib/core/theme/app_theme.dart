@@ -101,7 +101,7 @@ class AppTheme {
           color: scheme.onSurface,
         ),
       ),
-      cardTheme: CardTheme(
+      cardTheme: CardThemeData(
         color: cardColor,
         elevation: 0,
         margin: EdgeInsets.zero,
@@ -109,7 +109,7 @@ class AppTheme {
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(
             color: isDark
-                ? scheme.outlineVariant.withOpacity(0.35)
+                ? scheme.outlineVariant.withValues(alpha: 0.35)
                 : const Color(0xFFE6ECE9),
           ),
         ),
@@ -136,7 +136,7 @@ class AppTheme {
           borderSide: BorderSide(color: scheme.primary, width: 1.6),
         ),
         hintStyle: TextStyle(
-          color: scheme.onSurfaceVariant.withOpacity(0.7),
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -170,7 +170,7 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: cardColor,
-        indicatorColor: scheme.primary.withOpacity(0.14),
+        indicatorColor: scheme.primary.withValues(alpha: 0.14),
         height: 68,
         labelTextStyle: WidgetStatePropertyAll<TextStyle>(
           TextStyle(
@@ -201,11 +201,11 @@ class AppTheme {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: scheme.outlineVariant.withOpacity(0.4),
+        color: scheme.outlineVariant.withValues(alpha: 0.4),
         thickness: 1,
         space: 1,
       ),
-      dialogTheme: DialogTheme(
+      dialogTheme: DialogThemeData(
         backgroundColor: cardColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),

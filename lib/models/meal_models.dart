@@ -286,24 +286,28 @@ class FoodItem {
       ],
       fallback: 0,
       min: 0,
+      max: 5000,
     );
     final protein = _firstDouble(
       json,
       const <String>['protein', 'protein_g', 'proteinG', '蛋白质'],
       fallback: 0,
       min: 0,
+      max: 1000,
     );
     final carbs = _firstDouble(
       json,
       const <String>['carbs', 'carbohydrates', 'carbs_g', 'carbsG', '碳水'],
       fallback: 0,
       min: 0,
+      max: 1000,
     );
     final fat = _firstDouble(
       json,
       const <String>['fat', 'fat_g', 'fatG', '脂肪'],
       fallback: 0,
       min: 0,
+      max: 1000,
     );
     final reportedCalories = _firstDoubleOrNull(
       json,
@@ -311,6 +315,7 @@ class FoodItem {
     );
     var calories = reportedCalories ?? (protein * 4 + carbs * 4 + fat * 9);
     if (calories.isNaN || calories.isInfinite || calories < 0) calories = 0;
+    if (calories > 10000) calories = 10000;
 
     final String itemId = _firstString(json, const <String>['id']);
     final double confidenceRaw = _firstDouble(
@@ -462,7 +467,7 @@ class DailyTarget {
   static const DailyTarget defaults = DailyTarget(
     calories: 2000,
     protein: 120,
-    carbs: 220,
+    carbs: 245,
     fat: 60,
   );
 
@@ -472,11 +477,18 @@ class DailyTarget {
   final double fat;
 
   bool get isValid =>
-      calories > 0 &&
       calories.isFinite &&
+      calories >= 800 &&
+      calories <= 10000 &&
+      protein.isFinite &&
       protein >= 0 &&
+      protein <= 1000 &&
+      carbs.isFinite &&
       carbs >= 0 &&
-      fat >= 0;
+      carbs <= 1000 &&
+      fat.isFinite &&
+      fat >= 0 &&
+      fat <= 1000;
 
   DailyTarget copyWith({
     double? calories,

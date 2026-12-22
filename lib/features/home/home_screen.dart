@@ -7,8 +7,10 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/date_utils.dart';
 import '../../core/utils/nutrition_calc.dart';
+import '../../models/app_settings.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
+import '../settings/settings_screen.dart';
 import '../widgets/entry_widgets.dart';
 
 /// 今日看板：热量圆环、三大营养素进度、按餐次分组的记录卡片。
@@ -44,8 +46,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final DateTime selectedDay = ref.watch(selectedDayProvider);
     final bool isToday = isSameDay(selectedDay, today);
 
+    final AsyncValue<List<MealEntry>> entriesState = ref.watch(entriesProvider);
     final List<MealEntry> entries =
         ref.watch(entriesForDayProvider(selectedDay));
+    final RecognitionEngine engine = ref.watch(
+      settingsProvider.select((settings) => settings.engine),
+    );
     final MacroTotals totals = ref.watch(dayTotalsProvider(selectedDay));
     final DailyTarget target = ref.watch(
       settingsProvider.select((settings) => settings.dailyTarget),
@@ -90,12 +96,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 130),
         children: <Widget>[
           _buildDaySelector(context, selectedDay, isToday),
+          if (engine == RecognitionEngine.demo) ...<Widget>[
+            const SizedBox(height: 12),
+            _DemoBanner(
+              onOpenSettings: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) => const SettingsScreen(),
+                  ),
+                );
+              },
+            ),
+          ],
+          if (entriesState.isLoading && !entriesState.hasValue) ...<Widget>[
+            const SizedBox(height: 12),
+            const _EntriesLoadingCard(),
+          ] else if (entriesState.hasError &&
+              !entriesState.hasValue) ...<Widget>[
+            const SizedBox(height: 12),
+            _EntriesErrorCard(
+              error: entriesState.error!,
+              onRetry: () => ref.invalidate(entriesProvider),
+            ),
+          ],
           const SizedBox(height: 12),
           _buildCalorieCard(context, totals, target, remaining, over, progress),
           const SizedBox(height: 12),
           _buildMacroCard(context, totals, target),
           const SizedBox(height: 18),
-          if (entries.isEmpty)
+          if (entries.isEmpty &&
+              !entriesState.isLoading &&
+              !entriesState.hasError)
             _EmptyDayCard(isToday: isToday)
           else
             ..._buildMealSections(context, entries),
@@ -174,7 +205,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   painter: CalorieRingPainter(
                     progress: progress.clamp(0.0, 1.0).toDouble(),
                     color: ringColor,
-                    trackColor: scheme.outlineVariant.withOpacity(0.32),
+                    trackColor: scheme.outlineVariant.withValues(alpha: 0.32),
                     strokeWidth: 15,
                   ),
                 ),
@@ -224,7 +255,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               Container(
                 width: 1,
                 height: 30,
-                color: scheme.outlineVariant.withOpacity(0.5),
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
               Expanded(
                 child: _RingStat(
@@ -235,7 +266,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               Container(
                 width: 1,
                 height: 30,
-                color: scheme.outlineVariant.withOpacity(0.5),
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
               Expanded(
                 child: _RingStat(
@@ -251,7 +282,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.overTarget.withOpacity(0.1),
+                color: AppColors.overTarget.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -483,7 +514,7 @@ class _MacroBar extends StatelessWidget {
           child: LinearProgressIndicator(
             value: ratio.clamp(0.0, 1.0).toDouble(),
             minHeight: 10,
-            backgroundColor: color.withOpacity(0.14),
+            backgroundColor: color.withValues(alpha: 0.14),
             valueColor: AlwaysStoppedAnimation<Color>(color),
           ),
         ),
@@ -504,10 +535,10 @@ class _EmptyDayCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
       decoration: BoxDecoration(
-        color: scheme.primary.withOpacity(0.06),
+        color: scheme.primary.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: scheme.primary.withOpacity(0.18),
+          color: scheme.primary.withValues(alpha: 0.18),
           width: 1,
         ),
       ),
@@ -516,7 +547,7 @@ class _EmptyDayCard extends StatelessWidget {
           Icon(
             Icons.restaurant_rounded,
             size: 44,
-            color: scheme.primary.withOpacity(0.75),
+            color: scheme.primary.withValues(alpha: 0.75),
           ),
           const SizedBox(height: 12),
           Text(
@@ -602,5 +633,119 @@ class CalorieRingPainter extends CustomPainter {
         oldDelegate.color != color ||
         oldDelegate.trackColor != trackColor ||
         oldDelegate.strokeWidth != strokeWidth;
+  }
+}
+
+class _DemoBanner extends StatelessWidget {
+  const _DemoBanner({required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: AppColors.demoBadge.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.demoBadge.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            Icons.science_outlined,
+            size: 20,
+            color: AppColors.demoBadge,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '当前是演示模式：识别结果为内置示例数据，不计入每日总量。',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: onOpenSettings,
+            child: const Text('去设置切换'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EntriesLoadingCard extends StatelessWidget {
+  const _EntriesLoadingCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const SectionCard(
+      child: Row(
+        children: <Widget>[
+          SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2.2),
+          ),
+          SizedBox(width: 12),
+          Text('正在加载记录…', style: TextStyle(fontSize: 14)),
+        ],
+      ),
+    );
+  }
+}
+
+class _EntriesErrorCard extends StatelessWidget {
+  const _EntriesErrorCard({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return SectionCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Icon(
+                Icons.error_outline_rounded,
+                size: 20,
+                color: AppColors.overTarget,
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                '记录加载失败',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$error',
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('重试'),
+          ),
+        ],
+      ),
+    );
   }
 }

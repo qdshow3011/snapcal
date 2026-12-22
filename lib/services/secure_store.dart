@@ -1,0 +1,92 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// 安全存储 Key（API Key 与服务器令牌只存这里，不进 SharedPreferences）。
+class SecureKeys {
+  SecureKeys._();
+
+  static const String geminiApiKey = 'snapcal.secure.gemini_api_key';
+  static const String openaiApiKey = 'snapcal.secure.openai_api_key';
+  static const String supabaseAnonKey = 'snapcal.secure.supabase_anon_key';
+  static const String serverToken = 'snapcal.secure.server_token';
+  static const String serverUserId = 'snapcal.secure.server_user_id';
+
+  static const List<String> all = <String>[
+    geminiApiKey,
+    openaiApiKey,
+    supabaseAnonKey,
+    serverToken,
+    serverUserId,
+  ];
+}
+
+/// 密钥存储抽象，便于测试注入内存实现。
+abstract class SecureStore {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
+/// 内存实现（测试 / 插件不可用时回退）。
+class MemorySecureStore implements SecureStore {
+  MemorySecureStore([Map<String, String>? initial])
+      : _values = <String, String>{...?initial};
+
+  final Map<String, String> _values;
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _values.remove(key);
+  }
+}
+
+/// 基于 flutter_secure_storage（iOS Keychain / Android Keystore）的实现。
+/// 插件不可用（测试环境等）时回退内存，绝不抛错导致崩溃。
+class FlutterSecureStore implements SecureStore {
+  FlutterSecureStore([FlutterSecureStorage? storage])
+      : _storage = storage ?? const FlutterSecureStorage();
+
+  final FlutterSecureStorage _storage;
+  final MemorySecureStore _fallback = MemorySecureStore();
+  bool _pluginBroken = false;
+
+  @override
+  Future<String?> read(String key) async {
+    if (_pluginBroken) return _fallback.read(key);
+    try {
+      return await _storage.read(key: key);
+    } catch (_) {
+      _pluginBroken = true;
+      return _fallback.read(key);
+    }
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (_pluginBroken) return _fallback.write(key, value);
+    try {
+      await _storage.write(key: key, value: value);
+    } catch (_) {
+      _pluginBroken = true;
+      await _fallback.write(key, value);
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await _fallback.delete(key);
+    if (_pluginBroken) return;
+    try {
+      await _storage.delete(key: key);
+    } catch (_) {
+      _pluginBroken = true;
+    }
+  }
+}

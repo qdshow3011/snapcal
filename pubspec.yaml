@@ -1,25 +1,29 @@
 name: snapcal
 description: "拍卡记 SnapCal —— 拍一张照片，几秒估算这一餐的热量与三大营养素。"
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.5.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  flutter_riverpod: ^2.5.1
-  http: ^1.2.2
-  image_picker: ^1.1.2
-  flutter_image_compress: ^2.3.0
-  shared_preferences: ^2.3.2
-  path_provider: ^2.1.4
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  http: ^1.5.0
+  image_picker: ^1.2.1
+  flutter_image_compress: ^2.4.0
+  shared_preferences: ^2.3.5
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^9.2.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
+  shared_preferences_platform_interface: ^2.4.1
 
 flutter:
   uses-material-design: true

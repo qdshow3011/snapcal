@@ -1,0 +1,305 @@
+# SnapCal iOS build -> TestFlight pipeline (manual dispatch only).
+#
+# Two modes, decided by which secrets exist:
+# - CLOUD: APPLE_TEAM_ID + the three App Store Connect API secrets.
+#   tool/ci_asc_signing.py mints a distribution certificate + App
+#   Store profile through the ASC API (registering the Bundle ID
+#   com.snapcal.app if needed), then archive + export with manual
+#   signing; upload to TestFlight when upload_testflight is true.
+#   The ASC app record itself must exist first (created once in the
+#   App Store Connect web UI; the API cannot create apps).
+# - UNSIGNED: no signing secrets. Compile check only; the archive
+#   artifact is NOT installable and cannot go to TestFlight.
+# A partial secret set fails fast listing what is missing.
+name: ios-testflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_testflight:
+        description: 'Upload the signed IPA to TestFlight'
+        required: true
+        type: boolean
+        default: false
+      build_number:
+        description: 'Optional build number override, digits only (empty = pubspec build number)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.1'
+  UPLOAD_TESTFLIGHT: ${{ inputs.upload_testflight }}
+  HAS_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+  HAS_ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID != '' }}
+  HAS_ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID != '' }}
+  HAS_ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+  HAS_CLOUD: ${{ secrets.APPLE_TEAM_ID != '' && secrets.APP_STORE_CONNECT_KEY_ID != '' && secrets.APP_STORE_CONNECT_ISSUER_ID != '' && secrets.APP_STORE_CONNECT_PRIVATE_KEY != '' }}
+
+jobs:
+  ios:
+    name: iOS (TestFlight pipeline)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Self-check secrets and pick signing mode
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          if [[ -n "$BUILD_NUMBER" && ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::build_number must be digits only."
+            exit 1
+          fi
+          names=(APPLE_TEAM_ID APP_STORE_CONNECT_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_PRIVATE_KEY)
+          flags=("$HAS_TEAM_ID" "$HAS_ASC_KEY_ID" "$HAS_ASC_ISSUER_ID" "$HAS_ASC_PRIVATE_KEY")
+          any_present=0; missing=()
+          for i in "${!names[@]}"; do
+            if [[ "${flags[$i]}" == 'true' ]]; then
+              echo "secret ${names[$i]}: present"; any_present=$((any_present + 1))
+            else
+              echo "secret ${names[$i]}: MISSING"; missing+=("${names[$i]}")
+            fi
+          done
+          if [[ "$HAS_CLOUD" == 'true' ]]; then
+            mode=cloud
+          elif ((any_present == 0)); then
+            mode=unsigned
+          else
+            echo "::error::Partial iOS signing secrets. Missing: ${missing[*]}. Add all four for signed/TestFlight builds, or none for an unsigned compile check."
+            exit 1
+          fi
+          if [[ "$UPLOAD_TESTFLIGHT" == 'true' && "$mode" == 'unsigned' ]]; then
+            echo "::error::upload_testflight=true needs the four signing secrets. Missing: ${missing[*]}."
+            exit 1
+          fi
+          echo "IOS_MODE=$mode" >> "$GITHUB_ENV"
+          echo "Mode: $mode" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app || true
+          xcodebuild -version
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Generate icons
+        run: |
+          pip3 install --quiet --break-system-packages pillow || pip3 install --quiet pillow
+          python3 tool/generate_icons.py
+
+      - name: Apply build number override
+        if: inputs.build_number != ''
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          sed -E "s/^(version: [^+]+)\+[0-9]+/\1+$BUILD_NUMBER/" pubspec.yaml > pubspec.yaml.tmp
+          mv pubspec.yaml.tmp pubspec.yaml
+          grep '^version:' pubspec.yaml
+
+      - run: flutter pub get
+
+      - name: Build unsigned IPA (no signing secrets)
+        if: env.IOS_MODE == 'unsigned'
+        run: flutter build ipa --no-codesign --dart-define=APP_BUILD=${{ inputs.build_number || '1' }}
+
+      - name: Upload unsigned archive (not installable)
+        if: env.IOS_MODE == 'unsigned'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapcal-ios-UNSIGNED-archive-not-installable
+          path: ./build/ios/archive/*.xcarchive
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Prepare App Store Connect API key
+        if: env.IOS_MODE == 'cloud'
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: |
+          umask 077
+          key_file="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          if [[ "$ASC_PRIVATE_KEY" == *'BEGIN PRIVATE KEY'* ]]; then
+            printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
+          else
+            printf '%s' "$ASC_PRIVATE_KEY" | base64 --decode > "$key_file"
+          fi
+          chmod 600 "$key_file"
+          key_dir="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$key_dir"
+          cp "$key_file" "$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          chmod 600 "$key_dir/AuthKey_${ASC_KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$key_file" >> "$GITHUB_ENV"
+
+      - name: Create distribution certificate and profile via ASC API
+        if: env.IOS_MODE == 'cloud'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: python3 tool/ci_asc_signing.py
+
+      - name: Import CI certificate and profile
+        if: env.IOS_MODE == 'cloud'
+        run: |
+          umask 077
+          keychain="$RUNNER_TEMP/app-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$keychain_password"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          security import "$RUNNER_TEMP/distribution.p12" -k "$keychain" -P "$CERT_P12_PASSWORD" -A -t cert -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          identities="$(security find-identity -v -p codesigning "$keychain" | grep -c 'Apple Distribution' || true)"
+          if [[ "$identities" -lt 1 ]]; then
+            echo '::error::No "Apple Distribution" identity in the CI-created .p12.'
+            exit 1
+          fi
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                   "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cp "$RUNNER_TEMP/main.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$MAIN_PROFILE_UUID.mobileprovision"
+          cp "$RUNNER_TEMP/main.mobileprovision" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$MAIN_PROFILE_UUID.mobileprovision"
+          echo 'CI certificate and profile imported.'
+
+      - name: Inject team and manual signing into the CI checkout
+        if: env.IOS_MODE == 'cloud'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          python3 - <<'PYEOF'
+          import os, re, sys
+          path = 'ios/Runner.xcodeproj/project.pbxproj'
+          text = open(path).read()
+          team = os.environ['APPLE_TEAM_ID']
+          if not re.fullmatch(r'[A-Z0-9]+', team):
+              sys.exit('APPLE_TEAM_ID does not look like a team id')
+          name = os.environ['MAIN_PROFILE_NAME'].replace('\\', '\\\\').replace('"', '\\"')
+          patched = 0
+          def patch(block):
+              global patched
+              if 'PRODUCT_BUNDLE_IDENTIFIER = com.snapcal.app;' not in block.group(0):
+                  return block.group(0)
+              out = re.sub(r'DEVELOPMENT_TEAM = "[^"]*";', f'DEVELOPMENT_TEAM = "{team}";', block.group(0))
+              if 'DEVELOPMENT_TEAM' not in out:
+                  out = out.replace('CODE_SIGN_STYLE = Automatic;',
+                      f'CODE_SIGN_STYLE = Automatic;\n\t\t\t\tDEVELOPMENT_TEAM = "{team}";', 1)
+              out = out.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;')
+              out = out.replace('CODE_SIGN_STYLE = Manual;',
+                  'CODE_SIGN_STYLE = Manual;\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";'
+                  f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{name}";', 1)
+              patched += 1
+              return out
+          text = re.sub(r'\t\t[0-9A-Fa-f]{24} /\* [^*]+ \*/ = \{.*?\n\t\t\};', patch, text, flags=re.S)
+          if patched < 1:
+              sys.exit(f'patched only {patched} build configurations; project layout changed?')
+          open(path, 'w').write(text)
+          print(f'patched {patched} build configurations (Runner)')
+          PYEOF
+
+      - name: Archive and export signed IPA
+        if: env.IOS_MODE == 'cloud'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          umask 077
+          flutter build ios --release --config-only --no-codesign --dart-define=APP_BUILD=${{ inputs.build_number || '1' }}
+          python3 - <<'PYEOF'
+          import os, plistlib
+          options = {
+              'method': 'app-store-connect',
+              'teamID': os.environ['APPLE_TEAM_ID'],
+              'signingStyle': 'manual',
+              'signingCertificate': 'Apple Distribution',
+              'provisioningProfiles': {'com.snapcal.app': os.environ['MAIN_PROFILE_NAME']},
+              'destination': 'export',
+              'uploadSymbols': True,
+              'stripSwiftSymbols': True,
+              'manageAppVersionAndBuildNumber': False,
+          }
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'ExportOptions.plist'), 'wb') as f:
+              plistlib.dump(options, f)
+          PYEOF
+          xcodebuild archive \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/SnapCal.xcarchive"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/SnapCal.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+          ipa="$(find "$RUNNER_TEMP/export" -maxdepth 1 -name '*.ipa' | head -n 1)"
+          if [[ -z "$ipa" ]]; then
+            echo '::error::exportArchive produced no IPA.'
+            exit 1
+          fi
+          echo "IPA_PATH=$ipa" >> "$GITHUB_ENV"
+          echo "Signed IPA exported: $(basename "$ipa")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed IPA artifact
+        if: env.IOS_MODE == 'cloud'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapcal-ios-signed-ipa
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload to TestFlight
+        if: env.IOS_MODE == 'cloud' && inputs.upload_testflight
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          set +e
+          upload_log="$(xcrun altool --upload-app --type ios --file "$IPA_PATH" \
+            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1)"
+          upload_status=$?
+          set -e
+          printf '%s\n' "$upload_log"
+          if [[ $upload_status -ne 0 ]] || grep -qi 'UPLOAD FAILED' <<<"$upload_log"; then
+            echo '::error::TestFlight upload failed; see altool output above.'
+            exit 1
+          fi
+          if ! grep -qiE 'UPLOAD SUCCEEDED|No errors uploading' <<<"$upload_log"; then
+            echo '::error::altool output did not confirm a successful upload.'
+            exit 1
+          fi
+          echo 'IPA uploaded to App Store Connect; wait for processing, then add testers in TestFlight.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing material
+        if: always()
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+        run: |
+          set +e
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db"
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 \
+                "$RUNNER_TEMP/distribution.p12" \
+                "$RUNNER_TEMP/main.mobileprovision" \
+                "$RUNNER_TEMP/ExportOptions.plist"
+          if [[ -n "$MAIN_PROFILE_UUID" ]]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$MAIN_PROFILE_UUID.mobileprovision" \
+                  "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$MAIN_PROFILE_UUID.mobileprovision"
+          fi
+          if [[ -n "$ASC_KEY_ID" ]]; then
+            rm -f "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          fi
+          rm -rf "$RUNNER_TEMP/SnapCal.xcarchive" "$RUNNER_TEMP/export"
+          echo 'Temporary keychain, profile, API key and archives removed.'

@@ -1,0 +1,81 @@
+name: windows-release
+
+# Builds the Windows portable zip and publishes it as a GitHub Release
+# asset (tag windows-v<version>), which the official site mirrors at
+# https://snapcal.workbao.net/downloads/
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Optional build number override, digits only'
+        required: false
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'windows/**'
+      - 'pubspec.yaml'
+      - 'tool/generate_icons.py'
+      - '.github/workflows/windows-release.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Generate icons
+        run: |
+          pip install --quiet pillow
+          python tool/generate_icons.py
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $line = Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+]+)\+(\d+)' | Select-Object -First 1
+          $version = $line.Matches[0].Groups[1].Value
+          $build = '${{ inputs.build_number }}'
+          if (-not $build) { $build = $line.Matches[0].Groups[2].Value }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "build=$build" >> $env:GITHUB_OUTPUT
+          "zip=SnapCal-Windows-$version.zip" >> $env:GITHUB_OUTPUT
+      - run: flutter pub get
+      - name: Build Windows release
+        run: flutter build windows --release --build-number=${{ steps.ver.outputs.build }} --dart-define=APP_BUILD=${{ steps.ver.outputs.build }}
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          $src = 'build/windows/x64/runner/Release'
+          if (-not (Test-Path "$src/SnapCal.exe")) { throw "SnapCal.exe not found in $src" }
+          Compress-Archive -Path "$src/*" -DestinationPath "${{ steps.ver.outputs.zip }}" -Force
+          Get-Item "${{ steps.ver.outputs.zip }}" | Select-Object Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapcal-windows
+          path: ${{ steps.ver.outputs.zip }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish GitHub Release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-v${{ steps.ver.outputs.version }}
+          name: 拍卡记 SnapCal Windows v${{ steps.ver.outputs.version }}
+          body: |
+            Windows 便携版：解压后运行 SnapCal.exe（免安装）。
+            官网下载：https://snapcal.workbao.net/downloads/${{ steps.ver.outputs.zip }}
+          files: ${{ steps.ver.outputs.zip }}
+          fail_on_unmatched_files: true

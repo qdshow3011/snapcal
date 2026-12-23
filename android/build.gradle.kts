@@ -24,21 +24,10 @@ tasks.register<Delete>("clean") {
 }
 
 // lintVital 在当前工具链对 image_picker_android 崩溃
-// (NoSuchMethodError: JavaDocParser.parseDataItem)，关闭 release lint 检查，
+// (NoSuchMethodError: JavaDocParser.parseDataItem)，直接禁用 lintVital 任务，
 // 不影响编译/打包；flutter analyze 已在 CI 覆盖静态检查。
 subprojects {
-    plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-            lint {
-                checkReleaseBuilds = false
-            }
-        }
-    }
-    plugins.withId("com.android.application") {
-        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
-            lint {
-                checkReleaseBuilds = false
-            }
-        }
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach {
+        enabled = false
     }
 }

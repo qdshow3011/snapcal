@@ -159,7 +159,7 @@ func TestUpstreamFailureStillCounts(t *testing.T) {
 	}
 	// 无 Key 不计数
 	s.upstream = func(ctx context.Context, model, prompt, img, mime string) (string, int, int, error) {
-		return "", 0, 0, fmt.Errorf("%w（GEMINI_API_KEY）", errNoUpstreamKey)
+		return "", 0, 0, fmt.Errorf("%w（SNAPCAL_AI_GATEWAY_KEY）", errNoUpstreamKey)
 	}
 	rec = do(t, h, "POST", "/api/v1/analyze", analyzeBody, token)
 	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "未配置") {

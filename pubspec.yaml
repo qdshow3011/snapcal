@@ -1,7 +1,7 @@
 name: snapcal
 description: "拍卡记 SnapCal —— 拍一张照片，几秒估算这一餐的热量与三大营养素。"
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.1.1+2
 
 environment:
   sdk: '>=3.5.0 <4.0.0'

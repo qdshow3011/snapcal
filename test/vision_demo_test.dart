@@ -2,7 +2,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snapcal/models/meal_models.dart';
-import 'package:snapcal/services/nutrition_prompts.dart';
 import 'package:snapcal/services/vision_nutrition_service.dart';
 
 void main() {
@@ -122,21 +121,6 @@ void main() {
         refined.totals.calories,
         closeTo(lunch.totals.calories / 2, 4.0),
       );
-    });
-  });
-
-  group('NutritionPrompts.refine', () {
-    test('包含上一版 JSON 与用户的新要求', () {
-      final String prompt = NutritionPrompts.buildRefinePrompt(
-        mealTypeLabel: '午餐',
-        previousResult: const <String, dynamic>{'total_calories': 500},
-        instruction: '米饭只吃了一半',
-        userNote: '少油',
-      );
-      expect(prompt, contains('米饭只吃了一半'));
-      expect(prompt, contains('"total_calories"'));
-      expect(prompt, contains('少油'));
-      expect(prompt, contains('"items"'));
     });
   });
 }

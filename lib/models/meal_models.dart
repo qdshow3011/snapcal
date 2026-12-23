@@ -773,7 +773,7 @@ class AnalysisResult {
   /// 是否为本地演示数据。
   final bool isDemo;
 
-  /// 识别引擎名称（demo / gemini / openai / supabase-proxy）。
+  /// 识别引擎名称（server / demo / manual）。
   final String engine;
 
   MacroTotals get totals => MacroTotals.fromItems(items);

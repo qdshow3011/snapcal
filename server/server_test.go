@@ -33,7 +33,7 @@ func newTestServer(t *testing.T) (*server, http.Handler) {
 		limiter:      newRateLimiter(),
 		loginLimiter: newRateLimiter(),
 		now:          time.Now,
-		upstream: func(ctx context.Context, provider, model, prompt, img, mime string) (string, int, int, error) {
+		upstream: func(ctx context.Context, model, prompt, img, mime string) (string, int, int, error) {
 			return fakeResult, 1000, 200, nil
 		},
 	}
@@ -147,7 +147,7 @@ func TestQuotaExhaustion(t *testing.T) {
 func TestUpstreamFailureStillCounts(t *testing.T) {
 	s, h := newTestServer(t)
 	_, token := register(t, h)
-	s.upstream = func(ctx context.Context, provider, model, prompt, img, mime string) (string, int, int, error) {
+	s.upstream = func(ctx context.Context, model, prompt, img, mime string) (string, int, int, error) {
 		return "", 500, 0, errors.New("上游挂了")
 	}
 	rec := do(t, h, "POST", "/api/v1/analyze", analyzeBody, token)
@@ -158,7 +158,7 @@ func TestUpstreamFailureStillCounts(t *testing.T) {
 		t.Fatalf("上游失败也应计数，剩余应 4，得到 %s", got)
 	}
 	// 无 Key 不计数
-	s.upstream = func(ctx context.Context, provider, model, prompt, img, mime string) (string, int, int, error) {
+	s.upstream = func(ctx context.Context, model, prompt, img, mime string) (string, int, int, error) {
 		return "", 0, 0, fmt.Errorf("%w（GEMINI_API_KEY）", errNoUpstreamKey)
 	}
 	rec = do(t, h, "POST", "/api/v1/analyze", analyzeBody, token)
@@ -335,7 +335,7 @@ func TestAdminFlow(t *testing.T) {
 	}
 	// 用量 / 反馈 / 审计
 	if rec := doAdmin(t, h, "GET", "/admin/api/usage", "", cookie); rec.Code != 200 ||
-		!strings.Contains(rec.Body.String(), "gemini-2.5-flash") {
+		!strings.Contains(rec.Body.String(), "qwen/qwen4-35b-a3b") {
 		t.Fatalf("usage 异常: %d %s", rec.Code, rec.Body)
 	}
 	rec = doAdmin(t, h, "GET", "/admin/api/feedback", "", cookie)

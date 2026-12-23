@@ -471,10 +471,10 @@ func (s *server) handleAdminSystem(w http.ResponseWriter, r *http.Request) {
 		"disk_free_bytes":  diskFree,
 		"backup":           backup,
 		"keys": map[string]bool{
-			"gemini": s.geminiKey != "",
-			"openai": s.openaiKey != "",
-			"kepay":  s.kepayPID != "" && s.kepayKey != "",
+			"ai_gateway": s.aiGatewayKey != "",
+			"kepay":      s.kepayPID != "" && s.kepayKey != "",
 		},
+		"ai_gateway_base": s.aiGatewayBase,
 		"billing_enabled": s.loadConfig().BillingEnabled,
 		"events":          events,
 	})

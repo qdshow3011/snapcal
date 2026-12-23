@@ -9,7 +9,8 @@ import '../models/meal_models.dart';
 import 'secure_store.dart';
 
 /// 本地数据仓库接口：离线优先，记录与设置存 SharedPreferences JSON，
-/// API Key 等密钥只存安全存储（Keychain/Keystore），不进设置 JSON。
+/// 服务器令牌只存安全存储（Keychain/Keystore），不进设置 JSON。
+/// 客户端已无模型 API Key（识别统一走服务器→ad3011 网关）。
 abstract class MealRepository {
   /// 同步读取全部记录（按时间倒序）。
   List<MealEntry> readEntries();
@@ -17,28 +18,32 @@ abstract class MealRepository {
   /// 覆盖写入全部记录；落盘失败抛错。
   Future<void> writeEntries(List<MealEntry> entries);
 
-  /// 同步读取应用设置（密钥来自启动时预载的安全存储缓存）。
+  /// 同步读取应用设置。
   AppSettings readSettings();
 
-  /// 覆盖写入应用设置（密钥写安全存储）；落盘失败抛错。
+  /// 覆盖写入应用设置；落盘失败抛错。
   Future<void> writeSettings(AppSettings settings);
 
-  /// 清除全部密钥（API Key 与服务器令牌）。
+  /// 清除全部密钥（服务器令牌及旧版遗留模型 Key）。
   Future<void> clearSecrets();
 
   /// 清空本地记录与设置（含密钥）。
   Future<void> clearAll();
 }
 
-/// 旧版明文密钥字段 → 安全存储 Key 的映射。
-const Map<String, String> _legacySecretFields = <String, String>{
-  'gemini_api_key': SecureKeys.geminiApiKey,
-  'openai_api_key': SecureKeys.openaiApiKey,
-  'supabase_anon_key': SecureKeys.supabaseAnonKey,
-};
+/// 旧版明文密钥字段（自带 Key 入口已下线，启动时从设置 JSON 中清除）。
+const List<String> _legacySecretFields = <String>[
+  'gemini_api_key',
+  'openai_api_key',
+  'supabase_anon_key',
+  'supabase_url',
+  'gemini_model',
+  'openai_model',
+];
 
-/// 启动时预载安全存储中的密钥，并把旧版 SharedPreferences 里的明文密钥
-/// 迁移到安全存储后从 prefs 清除。任何失败都不阻断启动。
+/// 启动时预载安全存储中的服务器令牌，并清理旧版遗留的模型 API Key：
+/// 设置 JSON 里的明文字段删除、安全存储里的旧 Key 删除，不再保留。
+/// 任何失败都不阻断启动。
 Future<Map<String, String>> loadSecretsAndMigrate({
   required SharedPreferences prefs,
   required SecureStore store,
@@ -49,8 +54,11 @@ Future<Map<String, String>> loadSecretsAndMigrate({
       final value = await store.read(key);
       if (value != null && value.isNotEmpty) result[key] = value;
     }
+    for (final key in SecureKeys.legacyModelKeys) {
+      await store.delete(key);
+    }
   } catch (_) {
-    // 安全存储不可用时继续走迁移/空密钥，不崩溃。
+    // 安全存储不可用时继续，不崩溃。
   }
   try {
     final raw = prefs.getString(AppConstants.prefsSettingsKey);
@@ -59,20 +67,8 @@ Future<Map<String, String>> loadSecretsAndMigrate({
       if (decoded is Map) {
         final map = Map<String, dynamic>.from(decoded);
         var changed = false;
-        for (final entry in _legacySecretFields.entries) {
-          if (!map.containsKey(entry.key)) continue;
-          final legacy = map.remove(entry.key);
-          changed = true;
-          if (legacy is String &&
-              legacy.trim().isNotEmpty &&
-              !result.containsKey(entry.value)) {
-            result[entry.value] = legacy.trim();
-            try {
-              await store.write(entry.value, legacy.trim());
-            } catch (_) {
-              // 写入失败时保留内存值，本次会话仍可用。
-            }
-          }
+        for (final field in _legacySecretFields) {
+          if (map.remove(field) != null) changed = true;
         }
         if (changed) {
           await prefs.setString(
@@ -171,33 +167,11 @@ class LocalJsonMealRepository implements MealRepository {
         _backupCorrupt(AppConstants.prefsSettingsKey, raw);
       }
     }
-    // 密钥以安全存储缓存为准；旧明文（尚未迁移时）仅作兜底读取。
-    return base.copyWith(
-      geminiApiKey: _secrets[SecureKeys.geminiApiKey] ??
-          (base.geminiApiKey.isNotEmpty ? base.geminiApiKey : ''),
-      openaiApiKey: _secrets[SecureKeys.openaiApiKey] ??
-          (base.openaiApiKey.isNotEmpty ? base.openaiApiKey : ''),
-      supabaseAnonKey: _secrets[SecureKeys.supabaseAnonKey] ??
-          (base.supabaseAnonKey.isNotEmpty ? base.supabaseAnonKey : ''),
-    );
+    return base;
   }
 
   @override
   Future<void> writeSettings(AppSettings settings) async {
-    final secretValues = <String, String>{
-      SecureKeys.geminiApiKey: settings.geminiApiKey.trim(),
-      SecureKeys.openaiApiKey: settings.openaiApiKey.trim(),
-      SecureKeys.supabaseAnonKey: settings.supabaseAnonKey.trim(),
-    };
-    for (final entry in secretValues.entries) {
-      if (entry.value.isEmpty) {
-        _secrets.remove(entry.key);
-        await _secureStore.delete(entry.key);
-      } else {
-        _secrets[entry.key] = entry.value;
-        await _secureStore.write(entry.key, entry.value);
-      }
-    }
     final ok = await _prefs.setString(
       AppConstants.prefsSettingsKey,
       jsonEncode(settings.toJson()),
@@ -210,7 +184,10 @@ class LocalJsonMealRepository implements MealRepository {
   @override
   Future<void> clearSecrets() async {
     _secrets.clear();
-    for (final key in SecureKeys.all) {
+    for (final key in <String>[
+      ...SecureKeys.all,
+      ...SecureKeys.legacyModelKeys
+    ]) {
       await _secureStore.delete(key);
     }
   }
@@ -227,7 +204,7 @@ class LocalJsonMealRepository implements MealRepository {
   }
 }
 
-/// 生成用于「导出本地数据」的 JSON 对象（不包含任何 API Key）。
+/// 生成用于「导出本地数据」的 JSON 对象（不包含任何令牌）。
 Map<String, dynamic> buildExportPayload({
   required List<MealEntry> entries,
   required AppSettings settings,
@@ -240,7 +217,7 @@ Map<String, dynamic> buildExportPayload({
     'version': AppConstants.appVersion,
     'build': AppConstants.appBuildNumber,
     'exported_at': DateTime.now().toIso8601String(),
-    'note': '本导出文件不包含任何 API Key。',
+    'note': '本导出文件不包含任何令牌。',
     'settings': settings.toJson(includeSecrets: false),
     'entries': sorted.map((entry) => entry.toJson()).toList(growable: false),
     'glucose': glucose

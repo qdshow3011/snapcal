@@ -78,12 +78,6 @@ class _MealResultScreenState extends ConsumerState<MealResultScreen> {
 
   String get _engineLabel {
     switch (widget.engineName) {
-      case 'gemini':
-        return 'Gemini';
-      case 'openai':
-        return 'OpenAI';
-      case 'supabase-proxy':
-        return 'Supabase 代理';
       case 'server':
         return '拍卡记服务器';
       case 'manual':

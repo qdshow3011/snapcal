@@ -17,8 +17,8 @@ GOOS=linux GOARCH=amd64 go build -o snapcal-server .
 |---|---|---|
 | `SNAPCAL_ADDR` | `127.0.0.1:18090` | 监听地址（只听本机，由 nginx 反代） |
 | `SNAPCAL_DB` | `./snapcal.db` | SQLite 文件路径 |
-| `GEMINI_API_KEY` | — | Gemini 识别 Key（默认 provider） |
-| `OPENAI_API_KEY` | — | OpenAI 识别 Key（provider=openai 时用） |
+| `SNAPCAL_AI_GATEWAY_BASE` | `https://ad3011.getopenhubs.com/v1` | ad3011 管理后台 AI 网关（OpenAI 兼容），识别 token 统一走此后台计量 |
+| `SNAPCAL_AI_GATEWAY_KEY` | — | SnapCal 专用虚拟密钥（bh-sk-），只放服务器 env，不进仓库/客户端 |
 | `SNAPCAL_ADMIN_USER` | `admin` | 后台管理员用户名 |
 | `SNAPCAL_ADMIN_PASSWORD_HASH` | — | 管理员密码 bcrypt 哈希（优先） |
 | `SNAPCAL_ADMIN_PASSWORD` | — | 管理员明文密码，启动时哈希（二选一，哈希优先） |
@@ -43,8 +43,8 @@ python3 -c "import bcrypt;print(bcrypt.hashpw(b'你的密码',bcrypt.gensalt()).
 - 配额：免费版默认 5 次/人/天（后台 `daily_free_quota` 可改），会员公平使用上限默认 200 次/天（`member_daily_quota`），用户级 `daily_quota` 覆盖优先；次数包余额在当日配额用完后抵扣；日界为北京时间零点。会员到期自动降级免费版。
 - **计数口径：请求通过校验并发出上游调用即计数，上游失败也计**（防薅）；校验阶段被拒（封禁/超配额/限流/维护/参数错误）与服务端未配置 Key 不计数。每次识别尝试都写 `usage_events`（含 token 用量与按 `model_prices` 估算的费用）。
 - 限流：默认 10 次/分钟/用户（后台 `rate_limit_per_minute`）。
-- 输入限长：`image_base64` ≤ 8MB，note/instruction ≤ 500 字，refine 的 previous ≤ 64KB；上游超时 60s。
-- 模型：默认 Gemini `gemini-2.5-flash`，后台可切 provider/model，保存即生效；provider 与 model 不匹配时自动回退该 provider 默认模型（gemini→gemini-2.5-flash，openai→gpt-4o-mini）。
+- 输入限长：`image_base64` ≤ 8MB，note/instruction ≤ 500 字，refine 的 previous ≤ 64KB；上游超时 90s。
+- 模型：识别统一走 ad3011 网关 `POST /v1/chat/completions`（产品开发规则①，不直连模型厂商）；默认便宜视觉模型 `qwen/qwen4-35b-a3b`，后台配置中心改 `vision_model`（须为网关目录内带厂商前缀的模型名）保存即生效；旧直连模型名自动迁移到默认模型。token 用量在 ad3011 后台按虚拟密钥可见，扣同一账户余额。SnapCal 不用 VPN（规则②不适用）；付费统一 KEpay（规则③）。
 
 ## API
 
@@ -93,4 +93,4 @@ sqlite3 /var/lib/snapcal/snapcal.db ".backup /var/backups/snapcal/snapcal-$(date
 go vet ./... && go test ./...
 ```
 
-测试用注入的 fake upstream，不真调 Gemini/OpenAI。
+测试用注入的 fake upstream，不真调 ad3011 网关。

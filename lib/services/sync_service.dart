@@ -140,12 +140,7 @@ SettingsMergeResult mergeProfileSettings({
     final int remoteMs = parseServerTimeMs(remoteSettings['updated_at']) ?? 0;
     if (remoteMs > settingsMs) {
       final AppSettings parsed = AppSettings.fromJson(remoteSettings);
-      result = parsed.copyWith(
-        geminiApiKey: local.geminiApiKey,
-        openaiApiKey: local.openaiApiKey,
-        supabaseAnonKey: local.supabaseAnonKey,
-        profile: result.profile,
-      );
+      result = parsed.copyWith(profile: result.profile);
       settingsMs = remoteMs;
       changed = true;
     }

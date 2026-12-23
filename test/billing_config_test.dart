@@ -150,7 +150,7 @@ void main() {
         'announcement': '新功能上线',
         'min_version': '1.2.0',
         'features': <String, dynamic>{'diabetes': true, 'glucose': false},
-        'default_model': 'gemini-2.5-flash',
+        'default_model': 'qwen/qwen4-35b-a3b',
         'daily_quota': 5,
       });
       expect(config.announcement, '新功能上线');

@@ -1,8 +1,8 @@
 name: android-release
 
-# Manual dispatch: builds the release APK (+ AAB) and publishes them
-# as a GitHub Release (tag android-v<version>, asset
-# SnapCal-Android-<version>.apk). Version is read from pubspec.yaml,
+# Manual dispatch: builds the release APK (+ AAB) as a workflow artifact
+# only（发行版不放 GitHub Release，正式包放官网 downloads/）。
+# Version is read from pubspec.yaml,
 # never hard-coded here.
 #
 # Signing: keystore comes from GitHub secrets
@@ -10,8 +10,7 @@ name: android-release
 #   ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
 # (keystore + passwords live root-only on the Tokyo server at
 # /root/snapcal-android-keystore/). Without the secrets the build is
-# debug-signed, uploaded as a clearly-named artifact for testing
-# only, and NO GitHub Release is published.
+# debug-signed and uploaded as a clearly-named artifact for testing only.
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +26,7 @@ on:
         default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -127,16 +126,3 @@ jobs:
             ${{ steps.ver.outputs.aab }}
           if-no-files-found: error
           retention-days: 30
-      - name: Publish GitHub Release (signed builds only)
-        if: env.HAS_KEYSTORE == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-v${{ steps.ver.outputs.version }}
-          name: 拍卡记 SnapCal Android v${{ steps.ver.outputs.version }}
-          body: |
-            Android 安装包：下载 ${{ steps.ver.outputs.apk }} 后直接安装（正式签名）。
-            AAB（${{ steps.ver.outputs.aab }}）供应用商店上架使用。
-          files: |
-            ${{ steps.ver.outputs.apk }}
-            ${{ steps.ver.outputs.aab }}
-          fail_on_unmatched_files: true

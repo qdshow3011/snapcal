@@ -54,17 +54,18 @@ void main() {
         RecognitionEngine.fromStorage('demo'),
         RecognitionEngine.demo,
       );
+      // 旧版直连引擎一律迁移为服务器引擎（识别统一走服务器→ad3011 网关）。
       expect(
         RecognitionEngine.fromStorage('gemini'),
-        RecognitionEngine.gemini,
+        RecognitionEngine.server,
       );
       expect(
         RecognitionEngine.fromStorage('openai'),
-        RecognitionEngine.openai,
+        RecognitionEngine.server,
       );
       expect(
         RecognitionEngine.fromStorage('supabase'),
-        RecognitionEngine.supabaseProxy,
+        RecognitionEngine.server,
       );
       expect(
         RecognitionEngine.fromStorage(null),
@@ -241,59 +242,7 @@ void main() {
     });
   });
 
-  group('Gemini / Supabase 直连安全', () {
-    test('Gemini Key 走请求头、模型名编码、URL 不含 Key', () async {
-      late http.Request captured;
-      final MockClient client = MockClient((http.Request request) async {
-        captured = request;
-        return _json(<String, dynamic>{
-          'candidates': <Map<String, dynamic>>[
-            <String, dynamic>{
-              'content': <String, dynamic>{
-                'parts': <Map<String, dynamic>>[
-                  <String, dynamic>{'text': jsonEncode(_analysisJson())},
-                ],
-              },
-            },
-          ],
-        });
-      });
-      final GeminiVisionService service = GeminiVisionService(
-        apiKey: 'secret-key',
-        model: 'gemini 2.5/flash',
-        client: client,
-      );
-      await service.analyze(
-        imageBytes: fakeImage,
-        mimeType: 'image/jpeg',
-        mealType: MealType.lunch,
-      );
-      expect(captured.url.toString(), isNot(contains('secret-key')));
-      expect(captured.url.toString(), contains('gemini%202.5%2Fflash'));
-      expect(captured.headers['x-goog-api-key'], 'secret-key');
-    });
-
-    test('Supabase URL 只允许 https', () async {
-      final SupabaseProxyVisionService service = SupabaseProxyVisionService(
-        baseUrl: 'http://example.supabase.co',
-        anonKey: 'anon',
-      );
-      await expectLater(
-        service.analyze(
-          imageBytes: fakeImage,
-          mimeType: 'image/jpeg',
-          mealType: MealType.lunch,
-        ),
-        throwsA(
-          isA<VisionServiceException>().having(
-            (VisionServiceException e) => e.message,
-            'message',
-            contains('https://'),
-          ),
-        ),
-      );
-    });
-
+  group('演示模式', () {
     test('演示 refine「不要X」未匹配时继续执行少油', () async {
       final DemoVisionNutritionService demo = DemoVisionNutritionService();
       final AnalysisResult lunch = await demo.analyze(
@@ -344,7 +293,7 @@ void main() {
       );
     });
 
-    test('旧明文密钥迁移到安全存储并从 prefs 清除', () async {
+    test('旧版模型 Key 启动时清除、引擎迁移为服务器', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         AppConstants.prefsSettingsKey: jsonEncode(<String, dynamic>{
           'engine': 'gemini',
@@ -355,13 +304,17 @@ void main() {
         }),
       });
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final MemorySecureStore store = MemorySecureStore();
+      final MemorySecureStore store = MemorySecureStore(<String, String>{
+        'snapcal.secure.gemini_api_key': 'legacy-gemini',
+        SecureKeys.serverToken: 'tok-keep',
+      });
       final Map<String, String> secrets = await loadSecretsAndMigrate(
         prefs: prefs,
         store: store,
       );
-      expect(secrets[SecureKeys.geminiApiKey], 'legacy-gemini');
-      expect(await store.read(SecureKeys.openaiApiKey), 'legacy-openai');
+      // 服务器令牌保留，旧模型 Key 从 prefs 与安全存储一并删除。
+      expect(secrets[SecureKeys.serverToken], 'tok-keep');
+      expect(await store.read('snapcal.secure.gemini_api_key'), isNull);
       final String raw = prefs.getString(AppConstants.prefsSettingsKey)!;
       expect(raw, isNot(contains('legacy-gemini')));
       expect(raw, isNot(contains('gemini_api_key')));
@@ -371,34 +324,22 @@ void main() {
         secureStore: store,
         preloadedSecrets: secrets,
       );
-      final AppSettings settings = repo.readSettings();
-      expect(settings.engine, RecognitionEngine.gemini);
-      expect(settings.geminiApiKey, 'legacy-gemini');
-      expect(settings.supabaseAnonKey, 'legacy-anon');
+      expect(repo.readSettings().engine, RecognitionEngine.server);
     });
 
-    test('writeSettings 密钥只进安全存储、设置 JSON 无密钥', () async {
+    test('writeSettings 设置 JSON 无任何密钥字段', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final MemorySecureStore store = MemorySecureStore();
       final LocalJsonMealRepository repo = LocalJsonMealRepository(
         prefs,
-        secureStore: store,
+        secureStore: MemorySecureStore(),
       );
       await repo.writeSettings(
-        const AppSettings(
-          engine: RecognitionEngine.gemini,
-          geminiApiKey: 'k-gemini',
-          openaiApiKey: 'k-openai',
-          supabaseAnonKey: 'k-anon',
-          aiConsentGiven: true,
-        ),
+        const AppSettings(engine: RecognitionEngine.demo, aiConsentGiven: true),
       );
       final String raw = prefs.getString(AppConstants.prefsSettingsKey)!;
-      expect(raw, isNot(contains('k-gemini')));
       expect(raw, isNot(contains('api_key')));
-      expect(await store.read(SecureKeys.geminiApiKey), 'k-gemini');
-      expect(repo.readSettings().geminiApiKey, 'k-gemini');
+      expect(repo.readSettings().engine, RecognitionEngine.demo);
       expect(repo.readSettings().aiConsentGiven, isTrue);
     });
 

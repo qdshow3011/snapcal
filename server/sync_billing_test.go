@@ -101,7 +101,7 @@ func TestConfigV11Fields(t *testing.T) {
 		Switches       map[string]bool `json:"feature_switches"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &cfg)
-	if cfg.MinVersion != "1.1.0" || cfg.DefaultModel != "gemini-2.5-flash" || cfg.DailyQuota != 5 || cfg.BillingEnabled {
+	if cfg.MinVersion != "1.1.0" || cfg.DefaultModel != "qwen/qwen4-35b-a3b" || cfg.DailyQuota != 5 || cfg.BillingEnabled {
 		t.Fatalf("config 新字段异常: %s", rec.Body)
 	}
 	// 免费用户：全局开关开，但会员功能不可用；云同步可用
@@ -286,7 +286,7 @@ func TestAdminV11Endpoints(t *testing.T) {
 	}
 	rec = doAdmin(t, h, "GET", "/admin/api/system", "", cookie)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"db_ok":true`) ||
-		!strings.Contains(rec.Body.String(), `"gemini":false`) {
+		!strings.Contains(rec.Body.String(), `"ai_gateway":false`) {
 		t.Fatalf("系统页异常: %s", rec.Body)
 	}
 	// 重置令牌：旧令牌作废
@@ -300,7 +300,7 @@ func TestAdminV11Endpoints(t *testing.T) {
 	// 落地页含下载链接与功能
 	rec = do(t, h, "GET", "/", "", "")
 	for _, want := range []string{"拍卡记", "/downloads/SnapCal-Android-1.1.0.apk",
-		"/downloads/SnapCal-Windows-1.1.0-Setup.exe", "TestFlight", "糖尿病", "/privacy"} {
+		"/downloads/SnapCal-Windows-1.1.2-Setup.exe", "TestFlight", "糖尿病", "/privacy"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("落地页应含 %s", want)
 		}

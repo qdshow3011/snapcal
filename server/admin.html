@@ -412,8 +412,8 @@ async function loadUsage() {
 }
 
 const configFields = [
-  ['vision_provider', '识别服务商', 'select:gemini,openai'],
-  ['vision_model', '默认模型', 'text'],
+  ['vision_provider', '识别通道（固定 ad3011 网关）', 'select:ad3011-gateway'],
+  ['vision_model', '网关视觉模型（ad3011 目录内，如 qwen/qwen4-35b-a3b）', 'text'],
   ['vision_temperature', '模型温度 (0–2)', 'text'],
   ['daily_free_quota', '免费配额（次/人/天）', 'number'],
   ['member_daily_quota', '会员公平使用上限（次/天）', 'number'],
@@ -491,8 +491,8 @@ async function loadSystem() {
       ${card('最近备份', d.backup.latest_at ? fmtTime(d.backup.latest_at) : '无', esc(d.backup.latest_file || d.backup.dir) + ' · 共 ' + d.backup.count + ' 份')}
       </div>
       <h2>上游 Key</h2>
-      <table><tr><th>Gemini</th><th>OpenAI</th><th>KEpay 商户</th><th>收费开关</th></tr>
-      <tr><td>${keyBadge(d.keys.gemini)}</td><td>${keyBadge(d.keys.openai)}</td><td>${keyBadge(d.keys.kepay)}</td>
+      <table><tr><th>ad3011 AI 网关密钥</th><th>KEpay 商户</th><th>收费开关</th></tr>
+      <tr><td>${keyBadge(d.keys.ai_gateway)}<br><span class="muted">${esc(d.ai_gateway_base || '')}</span></td><td>${keyBadge(d.keys.kepay)}</td>
       <td>${d.billing_enabled ? '<span class="badge">已开启</span>' : '<span class="badge off">未开启</span>'}</td></tr></table>
       <h2>最近事件（审计 + 识别失败）</h2>
       <table><tr><th>时间</th><th>来源</th><th>内容</th></tr>${events || '<tr><td colspan="3" class="muted">暂无事件</td></tr>'}</table>`;

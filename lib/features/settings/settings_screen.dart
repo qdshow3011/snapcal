@@ -21,7 +21,7 @@ import '../diabetes/weekly_report_screen.dart';
 import '../membership/membership_screen.dart';
 import '../widgets/entry_widgets.dart';
 
-/// 设置页：个人目标与 TDEE、识别引擎与密钥、本地数据导出、隐私说明。
+/// 设置页：个人目标与 TDEE、识别引擎（服务器/演示）、本地数据导出、隐私说明。
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -45,15 +45,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   // ---- 识别引擎表单 ----
   RecognitionEngine _engine = RecognitionEngine.server;
-  final TextEditingController _geminiKeyCtrl = TextEditingController();
-  final TextEditingController _openaiKeyCtrl = TextEditingController();
-  final TextEditingController _supabaseUrlCtrl = TextEditingController();
-  final TextEditingController _supabaseAnonCtrl = TextEditingController();
-  final TextEditingController _geminiModelCtrl = TextEditingController();
-  final TextEditingController _openaiModelCtrl = TextEditingController();
-  bool _obscureGemini = true;
-  bool _obscureOpenai = true;
-  bool _obscureSupabase = true;
 
   bool _savingGoal = false;
   bool _savingEngine = false;
@@ -77,12 +68,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _targetProteinCtrl.dispose();
     _targetCarbCtrl.dispose();
     _targetFatCtrl.dispose();
-    _geminiKeyCtrl.dispose();
-    _openaiKeyCtrl.dispose();
-    _supabaseUrlCtrl.dispose();
-    _supabaseAnonCtrl.dispose();
-    _geminiModelCtrl.dispose();
-    _openaiModelCtrl.dispose();
     _carbBudgetCtrl.dispose();
     super.dispose();
   }
@@ -99,12 +84,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _setTargetControllers(settings.dailyTarget);
 
     _engine = settings.engine;
-    _geminiKeyCtrl.text = settings.geminiApiKey;
-    _openaiKeyCtrl.text = settings.openaiApiKey;
-    _supabaseUrlCtrl.text = settings.supabaseUrl;
-    _supabaseAnonCtrl.text = settings.supabaseAnonKey;
-    _geminiModelCtrl.text = settings.geminiModel;
-    _openaiModelCtrl.text = settings.openAiModel;
     _carbBudgetManual = settings.carbBudgetGrams != null;
     _carbBudgetCtrl.text = settings.carbBudgetGrams == null
         ? ''
@@ -234,55 +213,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _saveEngine() async {
     if (_savingEngine) return;
-    final String geminiKey = _geminiKeyCtrl.text.trim();
-    final String openaiKey = _openaiKeyCtrl.text.trim();
-    final String supabaseUrl = _supabaseUrlCtrl.text.trim();
-    final String supabaseAnon = _supabaseAnonCtrl.text.trim();
-    final String geminiModel = _geminiModelCtrl.text.trim();
-    final String openaiModel = _openaiModelCtrl.text.trim();
-
-    switch (_engine) {
-      case RecognitionEngine.server:
-      case RecognitionEngine.demo:
-        break;
-      case RecognitionEngine.gemini:
-        if (geminiKey.isEmpty) {
-          _showMessage('请填写 Gemini API Key');
-          return;
-        }
-      case RecognitionEngine.openai:
-        if (openaiKey.isEmpty) {
-          _showMessage('请填写 OpenAI API Key');
-          return;
-        }
-      case RecognitionEngine.supabaseProxy:
-        if (!supabaseUrl.startsWith('https://') || supabaseAnon.isEmpty) {
-          _showMessage('请填写 https:// 开头的 Supabase URL 与 anon key');
-          return;
-        }
-    }
-
     setState(() => _savingEngine = true);
     try {
-      await ref.read(settingsProvider.notifier).saveEngineSettings(
-            engine: _engine,
-            geminiApiKey: geminiKey,
-            openaiApiKey: openaiKey,
-            supabaseUrl: supabaseUrl,
-            supabaseAnonKey: supabaseAnon,
-            geminiModel: geminiModel.isEmpty
-                ? AppConstants.defaultGeminiModel
-                : geminiModel,
-            openAiModel: openaiModel.isEmpty
-                ? AppConstants.defaultOpenAiModel
-                : openaiModel,
-          );
+      await ref
+          .read(settingsProvider.notifier)
+          .saveEngineSettings(engine: _engine);
       if (!mounted) return;
-      setState(() {
-        _savingEngine = false;
-        _geminiModelCtrl.text = ref.read(settingsProvider).geminiModel;
-        _openaiModelCtrl.text = ref.read(settingsProvider).openAiModel;
-      });
+      setState(() => _savingEngine = false);
       _showMessage('已保存识别设置（${_engine.label}）');
     } catch (error) {
       if (!mounted) return;
@@ -1127,7 +1064,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     color: scheme.primary,
                   ),
                   title: const Text('导出本地数据 (JSON)'),
-                  subtitle: const Text('包含记录、目标与设置，不包含任何 API Key'),
+                  subtitle: const Text('包含记录、目标与设置，不包含任何令牌'),
                   onTap: _exportData,
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
@@ -1150,7 +1087,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     '清除密钥与重置设置',
                     style: TextStyle(color: AppColors.overTarget),
                   ),
-                  subtitle: const Text('删除全部 API Key 与服务器令牌，设置恢复默认'),
+                  subtitle: const Text('删除服务器令牌，设置恢复默认'),
                   onTap: _clearSecretsAndReset,
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
@@ -1240,7 +1177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           children: <Widget>[
             Text(
               '默认引擎，无需任何配置：照片发送到 snapcal.workbao.net 识别，'
-              '服务器不保存照片与菜品。每日有免费次数，用完后可明天再用或切换其它引擎。',
+              '服务器不保存照片与菜品。每日有免费次数，用完后可明天再用或开通会员。',
               style: TextStyle(
                 fontSize: 13,
                 height: 1.55,
@@ -1267,103 +1204,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             _saveEngineButton(),
           ],
         );
-      case RecognitionEngine.gemini:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _secretField(
-              controller: _geminiKeyCtrl,
-              label: 'Gemini API Key',
-              obscure: _obscureGemini,
-              onToggle: () => setState(() => _obscureGemini = !_obscureGemini),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _geminiModelCtrl,
-              decoration: const InputDecoration(
-                labelText: '模型名称',
-                helperText: '默认 ${AppConstants.defaultGeminiModel}',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '直连模式会用你的 Key 从手机直接请求 Gemini，Key 只保存在本机；适合个人测试，正式上架建议改用 Supabase 代理。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _saveEngineButton(),
-          ],
-        );
-      case RecognitionEngine.openai:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _secretField(
-              controller: _openaiKeyCtrl,
-              label: 'OpenAI API Key',
-              obscure: _obscureOpenai,
-              onToggle: () => setState(() => _obscureOpenai = !_obscureOpenai),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _openaiModelCtrl,
-              decoration: const InputDecoration(
-                labelText: '模型名称',
-                helperText: '默认 ${AppConstants.defaultOpenAiModel}',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '直连模式会用你的 Key 从手机直接请求 OpenAI，Key 只保存在本机；适合个人测试，正式上架建议改用 Supabase 代理。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _saveEngineButton(),
-          ],
-        );
-      case RecognitionEngine.supabaseProxy:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            TextField(
-              controller: _supabaseUrlCtrl,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'Supabase Project URL',
-                hintText: 'https://<project-ref>.supabase.co',
-              ),
-            ),
-            const SizedBox(height: 12),
-            _secretField(
-              controller: _supabaseAnonCtrl,
-              label: 'Supabase anon key',
-              obscure: _obscureSupabase,
-              onToggle: () =>
-                  setState(() => _obscureSupabase = !_obscureSupabase),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '生产推荐：模型 API Key 只保存在 Supabase Edge Function 的密钥里，'
-              '客户端只携带 anon key。部署方式见项目 README 的「接入 Supabase」章节。',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.5,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _saveEngineButton(),
-          ],
-        );
     }
   }
 
@@ -1380,30 +1220,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               )
             : const Icon(Icons.save_rounded),
         label: Text(_savingEngine ? '保存中…' : '保存识别设置'),
-      ),
-    );
-  }
-
-  Widget _secretField({
-    required TextEditingController controller,
-    required String label,
-    required bool obscure,
-    required VoidCallback onToggle,
-  }) {
-    return TextField(
-      controller: controller,
-      obscureText: obscure,
-      autocorrect: false,
-      enableSuggestions: false,
-      decoration: InputDecoration(
-        labelText: label,
-        suffixIcon: IconButton(
-          onPressed: onToggle,
-          tooltip: obscure ? '显示' : '隐藏',
-          icon: Icon(
-            obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-          ),
-        ),
       ),
     );
   }

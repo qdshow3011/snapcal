@@ -12,7 +12,7 @@ import 'vision_nutrition_service.dart';
 /// 服务器错误码 → 中文提示。unauthorized 由客户端自动重注册重试，不直接展示。
 const Map<String, String> serverErrorMessages = <String, String>{
   'disabled': '账号已被停用，如有疑问请通过意见反馈联系我们。',
-  'quota_exceeded': '今日识别次数已用完。开通会员可大幅提高配额，也可明天再来或到设置里切换其它识别引擎。',
+  'quota_exceeded': '今日识别次数已用完。开通会员可大幅提高配额，也可明天再来。',
   'rate_limited': '操作太频繁，请稍后再试。',
   'maintenance': '服务维护中，请稍后再试。',
   'version_too_old': '当前版本太旧，请更新 App 后再试。',

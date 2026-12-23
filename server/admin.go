@@ -418,8 +418,8 @@ func (s *server) handleAdminConfigPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 校验关键项。
-	if v, ok := updates["vision_provider"]; ok && v != "gemini" && v != "openai" {
-		writeError(w, http.StatusBadRequest, "bad_request", "vision_provider 只能是 gemini 或 openai")
+	if v, ok := updates["vision_provider"]; ok && v != "ad3011-gateway" {
+		writeError(w, http.StatusBadRequest, "bad_request", "vision_provider 固定为 ad3011-gateway（识别统一走 ad3011 网关）")
 		return
 	}
 	for _, k := range []string{"daily_free_quota", "rate_limit_per_minute", "member_daily_quota"} {

@@ -1,9 +1,8 @@
 name: windows-release
 
 # Builds the Windows installer (Inno Setup, SnapCal-Windows-<version>-Setup.exe)
-# and the portable zip, and publishes both as a GitHub Release
-# (tag windows-v<version>), which the official site mirrors at
-# https://snapcal.workbao.net/downloads/
+# and the portable zip as a workflow artifact only. 发行版不放 GitHub Release：
+# 下载 artifact 后放到官网 https://snapcal.workbao.net/downloads/
 # Version is read from pubspec.yaml, never hard-coded here.
 on:
   workflow_dispatch:
@@ -28,7 +27,7 @@ on:
       - '.github/workflows/windows-release.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: windows-release-${{ github.ref }}
@@ -118,16 +117,3 @@ jobs:
             ${{ steps.ver.outputs.setup }}
           if-no-files-found: error
           retention-days: 30
-      - name: Publish GitHub Release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: windows-v${{ steps.ver.outputs.version }}
-          name: 拍卡记 SnapCal Windows v${{ steps.ver.outputs.version }}
-          body: |
-            Windows 安装版（推荐）：下载 ${{ steps.ver.outputs.setup }} 双击安装，含桌面/开始菜单快捷方式与卸载程序。
-            Windows 便携版：${{ steps.ver.outputs.zip }} 解压后运行 SnapCal.exe（免安装）。
-            官网下载：https://snapcal.workbao.net/downloads/
-          files: |
-            ${{ steps.ver.outputs.setup }}
-            ${{ steps.ver.outputs.zip }}
-          fail_on_unmatched_files: true

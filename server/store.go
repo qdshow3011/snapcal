@@ -98,8 +98,8 @@ CREATE TABLE IF NOT EXISTS admin_audit_log (
 `
 
 var defaultConfig = map[string]string{
-	"vision_provider":       "gemini",
-	"vision_model":          "gemini-2.5-flash",
+	"vision_provider":       "ad3011-gateway",
+	"vision_model":          "qwen/qwen4-35b-a3b",
 	"daily_free_quota":      "5",
 	"rate_limit_per_minute": "10",
 	"maintenance_mode":      "false",
@@ -116,8 +116,8 @@ var defaultConfig = map[string]string{
 	"landing_subheadline":   "拍照识别热量与营养，糖尿病碳水管理、血糖记录与周报，陪你把每一餐吃明白。",
 	"landing_ios_note":      "iOS 版通过 TestFlight 内测分发：安装 TestFlight 后凭邀请链接加入即可体验。",
 	"landing_android_url":   "/downloads/SnapCal-Android-1.1.0.apk",
-	"landing_windows_url":   "/downloads/SnapCal-Windows-1.1.0-Setup.exe",
-	"model_prices":          `{"gemini-2.5-flash":{"input_per_1m":0.30,"output_per_1m":2.50},"gpt-4o-mini":{"input_per_1m":0.15,"output_per_1m":0.60}}`,
+	"landing_windows_url":   "/downloads/SnapCal-Windows-1.1.2-Setup.exe",
+	"model_prices":          `{"qwen/qwen4-35b-a3b":{"input_per_1m":0.024,"output_per_1m":0.144},"openai/gpt-6-luna":{"input_per_1m":0.10,"output_per_1m":0.50},"google/gemini-3.8-flash":{"input_per_1m":0.825,"output_per_1m":4.125},"meta-llama/llama-4-scout":{"input_per_1m":0.10,"output_per_1m":0.30}}`,
 }
 
 func migrate(db *sql.DB) error {
@@ -280,9 +280,8 @@ func (s *server) loadConfig() appConfig {
 		Temperature:      0.2,
 		KepayType:        "alipay",
 	}
-	if cfg.Provider != "openai" {
-		cfg.Provider = "gemini"
-	}
+	// 识别统一走 ad3011 管理后台 AI 网关（产品开发规则①），不再直连模型厂商。
+	cfg.Provider = "ad3011-gateway"
 	if n, err := strconv.Atoi(strings.TrimSpace(raw["daily_free_quota"])); err == nil && n >= 0 {
 		cfg.DailyFreeQuota = n
 	}
@@ -306,13 +305,14 @@ func (s *server) loadConfig() appConfig {
 	if t := strings.TrimSpace(raw["kepay_type"]); t != "" {
 		cfg.KepayType = t
 	}
-	// provider 与 model 不匹配时回退到该 provider 的默认模型，避免切 provider 忘改 model 直接报错。
-	if cfg.Provider == "openai" && (cfg.Model == "" || strings.HasPrefix(cfg.Model, "gemini")) {
-		cfg.Model = "gpt-4o-mini"
+	// 旧直连模型名（无厂商前缀，如 gemini-2.5-flash / gpt-4o-mini）不在网关目录中，
+	// 自动迁移到默认网关视觉模型；后台改成目录内模型名（带厂商前缀）即生效。
+	if cfg.Model == "" || !strings.Contains(cfg.Model, "/") {
+		cfg.Model = defaultConfig["vision_model"]
 	}
-	if cfg.Provider == "gemini" && (cfg.Model == "" || strings.HasPrefix(cfg.Model, "gpt")) {
-		cfg.Model = "gemini-2.5-flash"
-	}
+	// Raw 同步归一化，后台配置中心显示的与实际生效一致。
+	raw["vision_provider"] = cfg.Provider
+	raw["vision_model"] = cfg.Model
 	cfg.Prices = map[string]modelPrice{}
 	_ = json.Unmarshal([]byte(raw["model_prices"]), &cfg.Prices)
 	return cfg

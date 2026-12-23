@@ -16,23 +16,21 @@ import (
 )
 
 // upstreamFunc 调用视觉模型，返回模型输出文本与 token 用量。测试时注入 fake。
-type upstreamFunc func(ctx context.Context, provider, model, prompt, imageBase64, mimeType string) (text string, inTok, outTok int, err error)
+type upstreamFunc func(ctx context.Context, model, prompt, imageBase64, mimeType string) (text string, inTok, outTok int, err error)
 
 var errNoUpstreamKey = errors.New("服务端未配置模型 Key")
 
-func (s *server) callUpstream(ctx context.Context, provider, model, prompt, imageBase64, mimeType string) (string, int, int, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+// callUpstream 识别统一走 ad3011.getopenhubs.com 管理后台 AI 网关
+// （产品开发规则①：大模型 token 统一走该后台，虚拟密钥 bh-sk- 计量扣同一账户余额），
+// 不再直连 Gemini/OpenAI 等模型厂商。网关为 OpenAI 兼容接口：
+// POST {SNAPCAL_AI_GATEWAY_BASE}/chat/completions，Authorization: Bearer bh-sk-…
+func (s *server) callUpstream(ctx context.Context, model, prompt, imageBase64, mimeType string) (string, int, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	if provider == "openai" {
-		if s.openaiKey == "" {
-			return "", 0, 0, fmt.Errorf("%w（OPENAI_API_KEY），请联系管理员", errNoUpstreamKey)
-		}
-		return callOpenAI(ctx, s.openaiKey, model, prompt, imageBase64, mimeType, s.loadConfig().Temperature)
+	if s.aiGatewayKey == "" {
+		return "", 0, 0, fmt.Errorf("%w（SNAPCAL_AI_GATEWAY_KEY），请联系管理员", errNoUpstreamKey)
 	}
-	if s.geminiKey == "" {
-		return "", 0, 0, fmt.Errorf("%w（GEMINI_API_KEY），请联系管理员", errNoUpstreamKey)
-	}
-	return callGemini(ctx, s.geminiKey, model, prompt, imageBase64, mimeType, s.loadConfig().Temperature)
+	return callGateway(ctx, s.aiGatewayBase, s.aiGatewayKey, model, prompt, imageBase64, mimeType, s.loadConfig().Temperature)
 }
 
 var httpClient = &http.Client{}
@@ -83,67 +81,8 @@ func upstreamErrMsg(data []byte) string {
 	return text
 }
 
-func callGemini(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string, temperature float64) (string, int, int, error) {
-	parts := []map[string]any{{"text": prompt}}
-	if imageBase64 != "" {
-		parts = append(parts, map[string]any{
-			"inline_data": map[string]any{"mime_type": mimeType, "data": imageBase64},
-		})
-	}
-	payload := map[string]any{
-		"contents": []map[string]any{{"role": "user", "parts": parts}},
-		"generationConfig": map[string]any{
-			"temperature":      temperature,
-			"maxOutputTokens":  4096,
-			"responseMimeType": "application/json",
-		},
-	}
-	url := "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
-	data, status, err := postJSON(ctx, url, map[string]string{"x-goog-api-key": apiKey}, payload)
-	if err != nil {
-		return "", 0, 0, fmt.Errorf("Gemini 请求失败：%v", err)
-	}
-	if status != http.StatusOK {
-		return "", 0, 0, fmt.Errorf("Gemini 请求失败（%d）：%s", status, upstreamErrMsg(data))
-	}
-	var resp struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-		PromptFeedback struct {
-			BlockReason string `json:"blockReason"`
-		} `json:"promptFeedback"`
-		UsageMetadata struct {
-			PromptTokenCount     int `json:"promptTokenCount"`
-			CandidatesTokenCount int `json:"candidatesTokenCount"`
-		} `json:"usageMetadata"`
-	}
-	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", 0, 0, errors.New("Gemini 返回了无法解析的响应")
-	}
-	if resp.PromptFeedback.BlockReason != "" {
-		return "", resp.UsageMetadata.PromptTokenCount, resp.UsageMetadata.CandidatesTokenCount,
-			fmt.Errorf("图片或请求被 Gemini 安全策略拦截（%s）", resp.PromptFeedback.BlockReason)
-	}
-	var sb strings.Builder
-	if len(resp.Candidates) > 0 {
-		for _, p := range resp.Candidates[0].Content.Parts {
-			sb.WriteString(p.Text)
-		}
-	}
-	out := sb.String()
-	if strings.TrimSpace(out) == "" {
-		return "", resp.UsageMetadata.PromptTokenCount, resp.UsageMetadata.CandidatesTokenCount,
-			errors.New("Gemini 没有返回任何内容，请重试")
-	}
-	return out, resp.UsageMetadata.PromptTokenCount, resp.UsageMetadata.CandidatesTokenCount, nil
-}
-
-func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeType string, temperature float64) (string, int, int, error) {
+// callGateway 经 ad3011 网关调用视觉模型（OpenAI 兼容 chat/completions，图片 data URL）。
+func callGateway(ctx context.Context, base, apiKey, model, prompt, imageBase64, mimeType string, temperature float64) (string, int, int, error) {
 	content := []map[string]any{{"type": "text", "text": prompt}}
 	if imageBase64 != "" {
 		content = append(content, map[string]any{
@@ -154,25 +93,27 @@ func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeTyp
 	payload := map[string]any{
 		"model":           model,
 		"temperature":     temperature,
-		"max_tokens":      4096,
+		"max_tokens":      2048,
 		"response_format": map[string]any{"type": "json_object"},
+		// 关思考链：识别任务不需要推理，实测输出 token 与延迟大幅下降、结果不变。
+		"reasoning": map[string]any{"enabled": false},
 		"messages": []map[string]any{
 			{"role": "system", "content": "你是一位严谨的营养师兼图像识别专家，只输出符合要求字段的 JSON。"},
 			{"role": "user", "content": content},
 		},
 	}
-	data, status, err := postJSON(ctx, "https://api.openai.com/v1/chat/completions",
+	data, status, err := postJSON(ctx, strings.TrimRight(base, "/")+"/chat/completions",
 		map[string]string{"Authorization": "Bearer " + apiKey}, payload)
 	if err != nil {
-		return "", 0, 0, fmt.Errorf("OpenAI 请求失败：%v", err)
+		return "", 0, 0, fmt.Errorf("AI 网关请求失败：%v", err)
 	}
 	if status != http.StatusOK {
-		return "", 0, 0, fmt.Errorf("OpenAI 请求失败（%d）：%s", status, upstreamErrMsg(data))
+		return "", 0, 0, fmt.Errorf("AI 网关请求失败（%d）：%s", status, upstreamErrMsg(data))
 	}
 	var resp struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage struct {
@@ -181,17 +122,40 @@ func callOpenAI(ctx context.Context, apiKey, model, prompt, imageBase64, mimeTyp
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return "", 0, 0, errors.New("OpenAI 返回了无法解析的响应")
+		return "", 0, 0, errors.New("AI 网关返回了无法解析的响应")
 	}
 	out := ""
 	if len(resp.Choices) > 0 {
-		out = resp.Choices[0].Message.Content
+		out = contentText(resp.Choices[0].Message.Content)
 	}
 	if strings.TrimSpace(out) == "" {
 		return "", resp.Usage.PromptTokens, resp.Usage.CompletionTokens,
-			errors.New("OpenAI 没有返回任何内容，请重试")
+			errors.New("AI 模型没有返回任何内容，请重试")
 	}
 	return out, resp.Usage.PromptTokens, resp.Usage.CompletionTokens, nil
+}
+
+// contentText 兼容 content 为字符串或 [{type:text,text:…}] 数组两种形态。
+func contentText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var sb strings.Builder
+		for _, part := range parts {
+			sb.WriteString(part.Text)
+		}
+		return sb.String()
+	}
+	return ""
 }
 
 // ---- 模型输出归一化（与 Edge Function normalizeAnalysis 一致）----

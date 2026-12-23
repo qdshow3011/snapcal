@@ -1,9 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:snapcal/core/constants/app_constants.dart';
 import 'package:snapcal/models/app_settings.dart';
 import 'package:snapcal/models/meal_models.dart';
 import 'package:snapcal/services/meal_repository.dart';
-import 'package:snapcal/services/nutrition_prompts.dart';
 
 void main() {
   group('FoodItem JSON 容错解析', () {
@@ -159,56 +157,14 @@ void main() {
         ],
         confidence: 0.85,
         healthTip: '均衡饮食',
-        engine: 'gemini',
+        engine: 'server',
       );
       final Map<String, dynamic> json = result.toJson();
       expect(json['total_calories'], closeTo(174, 0.001));
       expect(json['total_protein'], closeTo(3.9, 0.001));
       expect(json['health_tip'], '均衡饮食');
-      expect(json['engine'], 'gemini');
+      expect(json['engine'], 'server');
       expect((json['items'] as List<dynamic>).length, 1);
-    });
-  });
-
-  group('Markdown fenced JSON 提取', () {
-    test('去掉 ```json 围栏', () {
-      const String raw = '```json\n{"items": [], "confidence": 0.8}\n```';
-      expect(
-        NutritionPrompts.extractJsonObject(raw),
-        '{"items": [], "confidence": 0.8}',
-      );
-      expect(NutritionPrompts.parseJsonObject(raw)['confidence'], 0.8);
-    });
-
-    test('处理前后说明文字与无语言标记的围栏', () {
-      const String raw = '好的，结果如下：\n```\n{"a": {"b": 1}}\n```\n希望有帮助！';
-      expect(NutritionPrompts.extractJsonObject(raw), '{"a": {"b": 1}}');
-    });
-
-    test('没有围栏时截取第一个 { 到最后一个 }', () {
-      const String raw = '结果：{"name": "米饭", "calories": 174} 以上。';
-      expect(
-        NutritionPrompts.extractJsonObject(raw),
-        '{"name": "米饭", "calories": 174}',
-      );
-    });
-
-    test('无法解析时 parseJsonObject 抛出 FormatException', () {
-      expect(
-        () => NutritionPrompts.parseJsonObject('不是 JSON'),
-        throwsA(isA<FormatException>()),
-      );
-    });
-
-    test('Prompt 包含餐次与用户补充', () {
-      final String prompt = NutritionPrompts.buildAnalyzePrompt(
-        mealTypeLabel: '午餐',
-        userNote: '少油',
-      );
-      expect(prompt, contains('午餐'));
-      expect(prompt, contains('少油'));
-      expect(prompt, contains('烹调油'));
-      expect(prompt, contains('"items"'));
     });
   });
 
@@ -342,9 +298,8 @@ void main() {
           'goal': '减脂',
         },
       });
-      expect(settings.engine, RecognitionEngine.gemini);
-      expect(settings.geminiApiKey, 'k');
-      expect(settings.geminiModel, AppConstants.defaultGeminiModel);
+      // 旧版 gemini 引擎与明文 Key 读取时迁移为服务器引擎，Key 不再保留。
+      expect(settings.engine, RecognitionEngine.server);
       expect(settings.dailyTarget, DailyTarget.defaults);
       expect(settings.profile.gender, Gender.female);
       expect(settings.profile.age, 31);
@@ -353,23 +308,15 @@ void main() {
       expect(settings.profile.goal, FitnessGoal.lose);
     });
 
-    test('导出 JSON 不包含任何 API Key', () {
-      const AppSettings settings = AppSettings(
-        engine: RecognitionEngine.gemini,
-        geminiApiKey: 'secret-gemini-key',
-        openaiApiKey: 'secret-openai-key',
-        supabaseAnonKey: 'secret-anon-key',
-        supabaseUrl: 'https://example.supabase.co',
-      );
+    test('导出 JSON 不包含任何令牌', () {
+      const AppSettings settings =
+          AppSettings(engine: RecognitionEngine.server);
       final String json = buildExportJson(
         entries: const <MealEntry>[],
         settings: settings,
       );
-      expect(json.contains('secret-gemini-key'), isFalse);
-      expect(json.contains('secret-openai-key'), isFalse);
-      expect(json.contains('secret-anon-key'), isFalse);
+      expect(json.contains('api_key'), isFalse);
       expect(json.contains('"secrets_included": false'), isTrue);
-      expect(json.contains('https://example.supabase.co'), isTrue);
     });
   });
 }

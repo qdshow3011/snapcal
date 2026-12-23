@@ -19,30 +19,30 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const version = "1.1.0"
+const version = "1.1.2"
 
 // beijing 用于配额日界与后台统计的日界（用户以北京时间为主）。
 var beijing = time.FixedZone("Asia/Shanghai", 8*3600)
 
 type server struct {
-	db           *sql.DB
-	dbPath       string
-	startedAt    time.Time
-	kepayPID     string
-	kepayKey     string
-	kepayBase    string
-	publicBase   string
-	stampMu      sync.Mutex
-	lastStamp    int64
-	geminiKey    string
-	openaiKey    string
-	adminUser    string
-	adminHash    []byte // bcrypt
-	sessionKey   []byte
-	upstream     upstreamFunc
-	limiter      *rateLimiter
-	loginLimiter *rateLimiter
-	now          func() time.Time
+	db            *sql.DB
+	dbPath        string
+	startedAt     time.Time
+	kepayPID      string
+	kepayKey      string
+	kepayBase     string
+	publicBase    string
+	stampMu       sync.Mutex
+	lastStamp     int64
+	aiGatewayBase string
+	aiGatewayKey  string
+	adminUser     string
+	adminHash     []byte // bcrypt
+	sessionKey    []byte
+	upstream      upstreamFunc
+	limiter       *rateLimiter
+	loginLimiter  *rateLimiter
+	now           func() time.Time
 }
 
 func envOr(key, def string) string {
@@ -66,19 +66,19 @@ func main() {
 	defer db.Close()
 
 	s := &server{
-		db:           db,
-		dbPath:       dbPath,
-		startedAt:    time.Now(),
-		kepayPID:     strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_PID")),
-		kepayKey:     strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_KEY")),
-		kepayBase:    envOr("SNAPCAL_KEPAY_BASE", "https://pay.getopenhubs.com"),
-		publicBase:   strings.TrimRight(envOr("SNAPCAL_PUBLIC_BASE", "https://snapcal.workbao.net"), "/"),
-		geminiKey:    strings.TrimSpace(os.Getenv("GEMINI_API_KEY")),
-		openaiKey:    strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
-		adminUser:    envOr("SNAPCAL_ADMIN_USER", "admin"),
-		limiter:      newRateLimiter(),
-		loginLimiter: newRateLimiter(),
-		now:          time.Now,
+		db:            db,
+		dbPath:        dbPath,
+		startedAt:     time.Now(),
+		kepayPID:      strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_PID")),
+		kepayKey:      strings.TrimSpace(os.Getenv("SNAPCAL_KEPAY_KEY")),
+		kepayBase:     envOr("SNAPCAL_KEPAY_BASE", "https://pay.getopenhubs.com"),
+		publicBase:    strings.TrimRight(envOr("SNAPCAL_PUBLIC_BASE", "https://snapcal.workbao.net"), "/"),
+		aiGatewayBase: strings.TrimRight(envOr("SNAPCAL_AI_GATEWAY_BASE", "https://ad3011.getopenhubs.com/v1"), "/"),
+		aiGatewayKey:  strings.TrimSpace(os.Getenv("SNAPCAL_AI_GATEWAY_KEY")),
+		adminUser:     envOr("SNAPCAL_ADMIN_USER", "admin"),
+		limiter:       newRateLimiter(),
+		loginLimiter:  newRateLimiter(),
+		now:           time.Now,
 	}
 	s.upstream = s.callUpstream
 
@@ -106,8 +106,8 @@ func main() {
 		s.sessionKey = []byte(hex.EncodeToString(b))
 		log.Print("警告: 未配置 SNAPCAL_SESSION_SECRET，已随机生成，重启后后台会话失效")
 	}
-	if s.geminiKey == "" && s.openaiKey == "" {
-		log.Print("警告: 未配置 GEMINI_API_KEY / OPENAI_API_KEY，识别接口将返回 upstream_error")
+	if s.aiGatewayKey == "" {
+		log.Print("警告: 未配置 SNAPCAL_AI_GATEWAY_KEY（ad3011 网关虚拟密钥），识别接口将返回 upstream_error")
 	}
 
 	httpSrv := &http.Server{

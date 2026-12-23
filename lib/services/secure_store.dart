@@ -1,19 +1,22 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// 安全存储 Key（API Key 与服务器令牌只存这里，不进 SharedPreferences）。
+/// 安全存储 Key（服务器令牌只存这里，不进 SharedPreferences）。
+/// 客户端已无模型 API Key（识别统一走服务器→ad3011 网关）；
+/// 旧版本存下的模型 Key 在启动迁移时一并删除（见 meal_repository）。
 class SecureKeys {
   SecureKeys._();
 
-  static const String geminiApiKey = 'snapcal.secure.gemini_api_key';
-  static const String openaiApiKey = 'snapcal.secure.openai_api_key';
-  static const String supabaseAnonKey = 'snapcal.secure.supabase_anon_key';
   static const String serverToken = 'snapcal.secure.server_token';
   static const String serverUserId = 'snapcal.secure.server_user_id';
 
+  /// 旧版自带 Key 入口遗留的安全存储 Key，启动时清理。
+  static const List<String> legacyModelKeys = <String>[
+    'snapcal.secure.gemini_api_key',
+    'snapcal.secure.openai_api_key',
+    'snapcal.secure.supabase_anon_key',
+  ];
+
   static const List<String> all = <String>[
-    geminiApiKey,
-    openaiApiKey,
-    supabaseAnonKey,
     serverToken,
     serverUserId,
   ];

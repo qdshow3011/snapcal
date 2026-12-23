@@ -1,13 +1,14 @@
-import '../core/constants/app_constants.dart';
 import 'meal_models.dart';
 
 /// 识别引擎类型。
+///
+/// 产品开发规则①：大模型 token 统一走 ad3011 管理后台网关，客户端不再
+/// 直连模型厂商、不再让用户自填模型 API Key。真实识别只有「拍卡记服务器」
+/// 一条路（服务器转发到 ad3011 网关）；演示模式为本地示例数据，不调模型。
+/// 旧版本的 gemini/openai/supabase 引擎设置读取时一律迁移为服务器引擎。
 enum RecognitionEngine {
   server('拍卡记服务器', '默认引擎：照片发送到 snapcal.workbao.net 识别，免配置，有每日免费次数'),
-  demo('演示模式', '内置模拟数据，无需 API Key，可直接体验完整流程'),
-  supabaseProxy('Supabase 代理', '通过 Edge Function 转发模型请求，Key 保存在服务端（上线推荐）'),
-  gemini('Gemini 直连', '客户端直接调用 Gemini Flash，API Key 仅保存在本机'),
-  openai('OpenAI 直连', '客户端直接调用 OpenAI 视觉模型，API Key 仅保存在本机');
+  demo('演示模式', '内置模拟数据，无需配置，可直接体验完整流程');
 
   const RecognitionEngine(this.label, this.description);
 
@@ -21,46 +22,24 @@ enum RecognitionEngine {
         return '当前引擎：拍卡记服务器 · 照片将发送到 snapcal.workbao.net 识别，服务器不保存照片';
       case RecognitionEngine.demo:
         return '当前引擎：演示模式 · 不发送照片，使用内置示例数据';
-      case RecognitionEngine.gemini:
-        return '当前引擎：Gemini 直连 · 照片将直接发送给 Google Gemini';
-      case RecognitionEngine.openai:
-        return '当前引擎：OpenAI 直连 · 照片将直接发送给 OpenAI';
-      case RecognitionEngine.supabaseProxy:
-        return '当前引擎：Supabase 代理 · 照片将发送到你配置的 Supabase 服务';
     }
   }
 
   static RecognitionEngine fromStorage(Object? value) {
     if (value == null) return RecognitionEngine.server;
     final raw = value.toString().trim();
-    final lower = raw.toLowerCase();
-    for (final engine in RecognitionEngine.values) {
-      if (engine.name.toLowerCase() == lower ||
-          engine.label == raw ||
-          engine.name.toLowerCase() == lower.replaceAll('-', '')) {
-        return engine;
-      }
+    if (raw.toLowerCase() == 'demo' || raw == '演示模式') {
+      return RecognitionEngine.demo;
     }
-    if (lower == 'supabase' || lower == 'supabaseproxy') {
-      return RecognitionEngine.supabaseProxy;
-    }
-    if (lower == 'server' || raw == '拍卡记服务器') {
-      return RecognitionEngine.server;
-    }
+    // server 及旧版 gemini/openai/supabase 等一律归到服务器引擎。
     return RecognitionEngine.server;
   }
 }
 
-/// 应用设置（识别引擎、密钥、个人目标、身体信息）。
+/// 应用设置（识别引擎、个人目标、身体信息）。不再包含任何模型 API Key。
 class AppSettings {
   const AppSettings({
     this.engine = RecognitionEngine.server,
-    this.geminiApiKey = '',
-    this.openaiApiKey = '',
-    this.supabaseUrl = '',
-    this.supabaseAnonKey = '',
-    this.geminiModel = AppConstants.defaultGeminiModel,
-    this.openAiModel = AppConstants.defaultOpenAiModel,
     this.profile = const UserProfile(),
     this.dailyTarget = DailyTarget.defaults,
     this.targetIsManual = false,
@@ -69,12 +48,6 @@ class AppSettings {
   });
 
   final RecognitionEngine engine;
-  final String geminiApiKey;
-  final String openaiApiKey;
-  final String supabaseUrl;
-  final String supabaseAnonKey;
-  final String geminiModel;
-  final String openAiModel;
   final UserProfile profile;
   final DailyTarget dailyTarget;
   final bool targetIsManual;
@@ -87,12 +60,6 @@ class AppSettings {
 
   AppSettings copyWith({
     RecognitionEngine? engine,
-    String? geminiApiKey,
-    String? openaiApiKey,
-    String? supabaseUrl,
-    String? supabaseAnonKey,
-    String? geminiModel,
-    String? openAiModel,
     UserProfile? profile,
     DailyTarget? dailyTarget,
     bool? targetIsManual,
@@ -102,12 +69,6 @@ class AppSettings {
   }) {
     return AppSettings(
       engine: engine ?? this.engine,
-      geminiApiKey: geminiApiKey ?? this.geminiApiKey,
-      openaiApiKey: openaiApiKey ?? this.openaiApiKey,
-      supabaseUrl: supabaseUrl ?? this.supabaseUrl,
-      supabaseAnonKey: supabaseAnonKey ?? this.supabaseAnonKey,
-      geminiModel: geminiModel ?? this.geminiModel,
-      openAiModel: openAiModel ?? this.openAiModel,
       profile: profile ?? this.profile,
       dailyTarget: dailyTarget ?? this.dailyTarget,
       targetIsManual: targetIsManual ?? this.targetIsManual,
@@ -117,13 +78,10 @@ class AppSettings {
     );
   }
 
-  /// 设置 JSON 永不包含密钥（密钥只存安全存储）；[includeSecrets] 仅为兼容旧调用保留。
+  /// 设置 JSON 不包含任何密钥（客户端已无模型 Key；服务器令牌只存安全存储）。
   Map<String, dynamic> toJson({bool includeSecrets = false}) {
     return <String, dynamic>{
       'engine': engine.name,
-      'supabase_url': supabaseUrl,
-      'gemini_model': geminiModel,
-      'openai_model': openAiModel,
       'profile': profile.toJson(),
       'daily_target': dailyTarget.toJson(),
       'target_is_manual': targetIsManual,
@@ -145,18 +103,8 @@ class AppSettings {
     final target = targetRaw is Map
         ? DailyTarget.fromJson(Map<String, dynamic>.from(targetRaw))
         : DailyTarget.defaults;
-    final geminiModel = jsonToString(json['gemini_model'], fallback: '');
-    final openAiModel = jsonToString(json['openai_model'], fallback: '');
     return AppSettings(
       engine: RecognitionEngine.fromStorage(json['engine']),
-      geminiApiKey: jsonToString(json['gemini_api_key']),
-      openaiApiKey: jsonToString(json['openai_api_key']),
-      supabaseUrl: jsonToString(json['supabase_url']),
-      supabaseAnonKey: jsonToString(json['supabase_anon_key']),
-      geminiModel:
-          geminiModel.isEmpty ? AppConstants.defaultGeminiModel : geminiModel,
-      openAiModel:
-          openAiModel.isEmpty ? AppConstants.defaultOpenAiModel : openAiModel,
       profile: profileRaw is Map
           ? UserProfile.fromJson(Map<String, dynamic>.from(profileRaw))
           : const UserProfile(),

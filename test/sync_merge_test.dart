@@ -150,11 +150,8 @@ void main() {
   });
 
   group('档案/设置合并', () {
-    test('远程较新时应用，密钥保留本地', () {
-      const AppSettings local = AppSettings(
-        geminiApiKey: 'local-key',
-        profile: UserProfile(age: 30),
-      );
+    test('远程较新时应用', () {
+      const AppSettings local = AppSettings(profile: UserProfile(age: 30));
       final SettingsMergeResult result = mergeProfileSettings(
         local: local,
         localProfileUpdatedAtMs: 1766000000000,
@@ -172,7 +169,6 @@ void main() {
       expect(result.settings.profile.age, 45);
       expect(result.settings.profile.diabetesEnabled, isTrue);
       expect(result.settings.carbBudgetGrams, 150);
-      expect(result.settings.geminiApiKey, 'local-key');
       expect(result.profileUpdatedAtMs, 1766000001000);
     });
 

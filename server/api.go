@@ -479,7 +479,7 @@ func (s *server) handleVision(w http.ResponseWriter, r *http.Request, mode strin
 		prompt = buildAnalyzePrompt(mealLabel, note)
 	}
 
-	text, inTok, outTok, err := s.upstream(r.Context(), cfg.Provider, cfg.Model, prompt, imageBase64, mimeType)
+	text, inTok, outTok, err := s.upstream(r.Context(), cfg.Model, prompt, imageBase64, mimeType)
 	latency := s.now().Sub(start).Milliseconds()
 	cost := cfg.estCost(cfg.Model, inTok, outTok)
 	if err != nil {

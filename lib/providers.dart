@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'core/constants/app_constants.dart';
 import 'core/utils/date_utils.dart';
 import 'core/utils/nutrition_calc.dart';
 import 'models/app_settings.dart';
@@ -97,47 +96,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     return _save(state.copyWith(engine: engine));
   }
 
-  Future<void> updateCredentials({
-    String? geminiApiKey,
-    String? openaiApiKey,
-    String? supabaseUrl,
-    String? supabaseAnonKey,
-    String? geminiModel,
-    String? openAiModel,
-  }) {
-    return _save(
-      state.copyWith(
-        geminiApiKey: geminiApiKey,
-        openaiApiKey: openaiApiKey,
-        supabaseUrl: supabaseUrl,
-        supabaseAnonKey: supabaseAnonKey,
-        geminiModel: geminiModel,
-        openAiModel: openAiModel,
-      ),
-    );
-  }
-
-  /// 一次性保存识别引擎与其配置。
+  /// 一次性保存识别引擎设置（服务器 / 演示，无自带 Key 配置）。
   Future<void> saveEngineSettings({
     required RecognitionEngine engine,
-    required String geminiApiKey,
-    required String openaiApiKey,
-    required String supabaseUrl,
-    required String supabaseAnonKey,
-    required String geminiModel,
-    required String openAiModel,
   }) {
-    return _save(
-      state.copyWith(
-        engine: engine,
-        geminiApiKey: geminiApiKey,
-        openaiApiKey: openaiApiKey,
-        supabaseUrl: supabaseUrl,
-        supabaseAnonKey: supabaseAnonKey,
-        geminiModel: geminiModel,
-        openAiModel: openAiModel,
-      ),
-    );
+    return _save(state.copyWith(engine: engine));
   }
 
   /// 保存身体信息与每日目标；[manual] 为 false 时按 TDEE 自动重算目标。
@@ -180,12 +143,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _save(
       state.copyWith(
         engine: RecognitionEngine.server,
-        geminiApiKey: '',
-        openaiApiKey: '',
-        supabaseUrl: '',
-        supabaseAnonKey: '',
-        geminiModel: AppConstants.defaultGeminiModel,
-        openAiModel: AppConstants.defaultOpenAiModel,
         aiConsentGiven: false,
       ),
     );
@@ -502,25 +459,11 @@ class SyncNotifier extends Notifier<SyncState> {
       final ServerConfig config =
           await ref.read(syncEngineProvider).fetchConfig();
       ref.read(serverConfigProvider.notifier).setConfig(config);
-      await _applyDefaultModel(config);
     } catch (_) {
       // 离线：用缓存 config。
     }
     await ref.read(membershipProvider.notifier).refresh();
     await syncNow();
-  }
-
-  /// config default_model 应用：用户未自定义 Gemini 模型时采用服务器默认。
-  Future<void> _applyDefaultModel(ServerConfig config) async {
-    final String model = config.defaultModel.trim();
-    if (model.isEmpty) return;
-    final AppSettings settings = ref.read(settingsProvider);
-    if (settings.geminiModel == AppConstants.defaultGeminiModel &&
-        model != settings.geminiModel) {
-      await ref
-          .read(settingsProvider.notifier)
-          .applyRemote(settings.copyWith(geminiModel: model));
-    }
   }
 
   /// 变更后防抖同步。

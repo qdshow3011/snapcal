@@ -28,14 +28,14 @@ tasks.register<Delete>("clean") {
 // 不影响编译/打包；flutter analyze 已在 CI 覆盖静态检查。
 subprojects {
     plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.gradle.LibraryExtension> {
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
             lint {
                 checkReleaseBuilds = false
             }
         }
     }
     plugins.withId("com.android.application") {
-        extensions.configure<com.android.build.gradle.AppExtension> {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
             lint {
                 checkReleaseBuilds = false
             }

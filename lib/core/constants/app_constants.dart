@@ -6,14 +6,33 @@ class AppConstants {
   static const String appNameEn = 'SnapCal';
   static const String appFullName = '拍卡记 SnapCal';
   static const String appTagline = '拍一张，几秒记一餐';
-  static const String appVersion = '1.1.2';
+  static const String appVersion = '1.1.3';
 
   /// 构建号由 CI 通过 --dart-define=APP_BUILD=n 注入。
   static const String appBuildNumber =
-      String.fromEnvironment('APP_BUILD', defaultValue: '3');
+      String.fromEnvironment('APP_BUILD', defaultValue: '4');
 
   /// 自建服务器地址（默认识别引擎、意见反馈）。
   static const String serverBaseUrl = 'https://snapcal.workbao.net';
+
+  // ---- App 专属存储命名空间（与另一 App 完全隔离，勿改）----
+  /// 本 App 存储命名空间前缀：全部 prefs/secure key 必须以此开头。
+  static const String storageNamespace = 'snapcal';
+
+  /// flutter_secure_storage 的 iOS/macOS Keychain service（accountName）。
+  /// 默认值 flutter_secure_storage_service 两 App 相同，必须专属。
+  static const String secureStorageAccountName = 'snapcal_secure_storage';
+
+  /// flutter_secure_storage 的 Android SharedPreferences 文件名（专属）。
+  static const String secureStorageAndroidPrefsName =
+      'snapcal_secure_storage_prefs';
+
+  /// Android 安全存储 key 前缀（专属）。
+  static const String secureStorageAndroidKeyPrefix = 'snapcal_';
+
+  /// 餐食图片目录名（App 专属）；旧版同名目录仅作迁移来源。
+  static const String mealImagesDirName = 'snapcal_meal_images';
+  static const String legacyMealImagesDirName = 'meal_images';
 
   /// 上传给视觉模型前，图片最长边压缩到的像素上限。
   static const double maxImageDimension = 1024;
@@ -74,6 +93,19 @@ class AppConstants {
   static const String prefsMembershipCacheKey = 'snapcal.membership_cache.v1';
   static const String prefsAnnouncementDismissedKey =
       'snapcal.announcement_dismissed.v1';
+
+  /// 全部本地 prefs key（隔离回归测试断言其前缀）。
+  static const List<String> allPrefsKeys = <String>[
+    prefsEntriesKey,
+    prefsSettingsKey,
+    prefsSeedKey,
+    prefsGlucoseKey,
+    prefsTombstonesKey,
+    prefsSyncMetaKey,
+    prefsConfigCacheKey,
+    prefsMembershipCacheKey,
+    prefsAnnouncementDismissedKey,
+  ];
 
   // ---- 超时设置 ----
   static const Duration requestTimeout = Duration(seconds: 60);

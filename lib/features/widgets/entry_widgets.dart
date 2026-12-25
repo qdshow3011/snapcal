@@ -10,6 +10,7 @@ import '../../core/utils/nutrition_calc.dart';
 import '../../models/diabetes_models.dart';
 import '../../models/meal_models.dart';
 import '../../providers.dart';
+import '../../services/meal_image_store.dart';
 
 /// 统一样式的圆角卡片容器。
 class SectionCard extends StatelessWidget {
@@ -131,7 +132,7 @@ class MealEntryCard extends StatelessWidget {
                     height: 52,
                     child: hasImage
                         ? Image.file(
-                            File(entry.imagePath!),
+                            resolveMealImageFile(entry.imagePath!),
                             fit: BoxFit.cover,
                             errorBuilder: (
                               BuildContext context,
@@ -311,7 +312,7 @@ Future<void> deleteEntryWithImage(WidgetRef ref, MealEntry entry) async {
   final String? path = entry.imagePath;
   if (path != null && path.isNotEmpty) {
     try {
-      final File file = File(path);
+      final File file = resolveMealImageFile(path);
       if (await file.exists()) await file.delete();
     } catch (_) {
       // 图片清理失败不影响记录删除。

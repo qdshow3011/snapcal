@@ -299,8 +299,8 @@ func TestAdminV11Endpoints(t *testing.T) {
 	}
 	// 落地页含下载链接与功能
 	rec = do(t, h, "GET", "/", "", "")
-	for _, want := range []string{"拍卡记", "/downloads/SnapCal-Android-1.1.0.apk",
-		"/downloads/SnapCal-Windows-1.1.2-Setup.exe", "TestFlight", "糖尿病", "/privacy"} {
+	for _, want := range []string{"拍卡记", "/downloads/SnapCal-Android-1.1.3.apk",
+		"/downloads/SnapCal-Windows-1.1.3-Setup.exe", "TestFlight", "糖尿病", "/privacy"} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("落地页应含 %s", want)
 		}

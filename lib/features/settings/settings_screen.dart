@@ -377,9 +377,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(entriesProvider.notifier).clearAll();
     try {
       final Directory documents = await getApplicationDocumentsDirectory();
-      final Directory imageDir = Directory('${documents.path}/meal_images');
-      if (await imageDir.exists()) {
-        await imageDir.delete(recursive: true);
+      for (final String dirName in <String>[
+        AppConstants.mealImagesDirName,
+        AppConstants.legacyMealImagesDirName,
+      ]) {
+        final Directory imageDir = Directory('${documents.path}/$dirName');
+        if (await imageDir.exists()) {
+          await imageDir.delete(recursive: true);
+        }
       }
     } catch (_) {
       // 图片目录清理失败不影响记录清空。

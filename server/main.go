@@ -19,7 +19,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const version = "1.1.2"
+const version = "1.1.3"
 
 // beijing 用于配额日界与后台统计的日界（用户以北京时间为主）。
 var beijing = time.FixedZone("Asia/Shanghai", 8*3600)

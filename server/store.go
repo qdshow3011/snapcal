@@ -115,8 +115,8 @@ var defaultConfig = map[string]string{
 	"landing_headline":      "拍一张，记一餐",
 	"landing_subheadline":   "拍照识别热量与营养，糖尿病碳水管理、血糖记录与周报，陪你把每一餐吃明白。",
 	"landing_ios_note":      "iOS 版通过 TestFlight 内测分发：安装 TestFlight 后凭邀请链接加入即可体验。",
-	"landing_android_url":   "/downloads/SnapCal-Android-1.1.0.apk",
-	"landing_windows_url":   "/downloads/SnapCal-Windows-1.1.2-Setup.exe",
+	"landing_android_url":   "/downloads/SnapCal-Android-1.1.3.apk",
+	"landing_windows_url":   "/downloads/SnapCal-Windows-1.1.3-Setup.exe",
 	"model_prices":          `{"qwen/qwen4-35b-a3b":{"input_per_1m":0.024,"output_per_1m":0.144},"openai/gpt-6-luna":{"input_per_1m":0.10,"output_per_1m":0.50},"google/gemini-3.8-flash":{"input_per_1m":0.825,"output_per_1m":4.125},"meta-llama/llama-4-scout":{"input_per_1m":0.10,"output_per_1m":0.30}}`,
 }
 

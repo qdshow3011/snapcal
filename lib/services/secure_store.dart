@@ -1,4 +1,9 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../core/constants/app_constants.dart';
 
 /// 安全存储 Key（服务器令牌只存这里，不进 SharedPreferences）。
 /// 客户端已无模型 API Key（识别统一走服务器→ad3011 网关）；
@@ -50,11 +55,68 @@ class MemorySecureStore implements SecureStore {
   }
 }
 
+/// App 专属命名空间的安全存储（iOS/macOS Keychain service、Android
+/// SharedPreferences 文件名与 key 前缀均为本 App 专属）。
+/// Windows/Linux 插件无命名空间选项：靠 key 本身的 snapcal. 前缀隔离，
+/// 且 Windows 存储路径由 Company/Product（两 App 已不同）区分。
+FlutterSecureStorage namespacedSecureStorage() {
+  return const FlutterSecureStorage(
+    iOptions: IOSOptions(
+      accountName: AppConstants.secureStorageAccountName,
+    ),
+    mOptions: MacOsOptions(
+      accountName: AppConstants.secureStorageAccountName,
+    ),
+    aOptions: AndroidOptions(
+      sharedPreferencesName: AppConstants.secureStorageAndroidPrefsName,
+      preferencesKeyPrefix: AppConstants.secureStorageAndroidKeyPrefix,
+    ),
+  );
+}
+
+/// 旧版默认命名空间（迁移来源，迁移后删除本 App 的旧 key）。
+FlutterSecureStorage legacySecureStorage() => const FlutterSecureStorage();
+
+/// 当前平台新旧命名空间是否真分离（Windows/Linux/Web 同一底层，
+/// 不得做「删旧」迁移，否则会删掉现行令牌）。
+bool get secureNamespaceSeparationSupported =>
+    !kIsWeb && (Platform.isIOS || Platform.isMacOS || Platform.isAndroid);
+
+/// 把旧默认命名空间里的本 App 令牌迁到新命名空间：
+/// 读旧 -> 写新 -> 删旧；新位置已有值时以新为准、仍删旧残留。
+/// 只处理本 App 的 key（[keys] 默认 [SecureKeys.all]），不丢登录态。
+/// 返回迁移后新命名空间中的全部值。
+Future<Map<String, String>> migrateLegacySecureKeys({
+  required SecureStore legacy,
+  required SecureStore current,
+  List<String> keys = SecureKeys.all,
+}) async {
+  final Map<String, String> result = <String, String>{};
+  for (final String key in keys) {
+    String? value = await current.read(key);
+    final String? legacyValue = await legacy.read(key);
+    if ((value == null || value.isEmpty) &&
+        legacyValue != null &&
+        legacyValue.isNotEmpty) {
+      await current.write(key, legacyValue);
+      value = legacyValue;
+    }
+    if (legacyValue != null) {
+      await legacy.delete(key);
+    }
+    if (value != null && value.isNotEmpty) result[key] = value;
+  }
+  return result;
+}
+
 /// 基于 flutter_secure_storage（iOS Keychain / Android Keystore）的实现。
 /// 插件不可用（测试环境等）时回退内存，绝不抛错导致崩溃。
 class FlutterSecureStore implements SecureStore {
   FlutterSecureStore([FlutterSecureStorage? storage])
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ?? namespacedSecureStorage();
+
+  /// 旧默认命名空间实例（仅供启动迁移读取/删除旧令牌）。
+  FlutterSecureStore.legacyNamespace() : _storage = legacySecureStorage();
 
   final FlutterSecureStorage _storage;
   final MemorySecureStore _fallback = MemorySecureStore();

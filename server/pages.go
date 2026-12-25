@@ -28,8 +28,8 @@ func (s *server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	headline := get("landing_headline", "拍一张，记一餐")
 	sub := get("landing_subheadline", "拍照识别热量与营养，陪你把每一餐吃明白。")
 	iosNote := get("landing_ios_note", "iOS 版通过 TestFlight 内测分发。")
-	androidURL := get("landing_android_url", "/downloads/SnapCal-Android-1.1.0.apk")
-	windowsURL := get("landing_windows_url", "/downloads/SnapCal-Windows-1.1.0-Setup.exe")
+	androidURL := get("landing_android_url", "/downloads/SnapCal-Android-1.1.3.apk")
+	windowsURL := get("landing_windows_url", "/downloads/SnapCal-Windows-1.1.3-Setup.exe")
 	announcement := ""
 	if strings.TrimSpace(cfg.Announcement) != "" {
 		announcement = `<div class="notice">` + html.EscapeString(cfg.Announcement) + `</div>`

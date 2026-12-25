@@ -222,7 +222,8 @@ class _MealResultScreenState extends ConsumerState<MealResultScreen> {
         throw StateError('无图片，跳过图片保存');
       }
       final Directory documents = await getApplicationDocumentsDirectory();
-      final Directory imageDir = Directory('${documents.path}/meal_images');
+      final Directory imageDir =
+          Directory('${documents.path}/${AppConstants.mealImagesDirName}');
       if (!await imageDir.exists()) {
         await imageDir.create(recursive: true);
       }
